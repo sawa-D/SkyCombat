@@ -1,0 +1,27 @@
+# Unreal が生成するもの（コミットしない）
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+
+# Visual Studio / Rider（生成物）
+.vs/
+.idea/
+*.sln
+*.slnx
+*.suo
+*.VC.db
+*.VC.opendb
+*.opensdf
+*.sdf
+*.opendb
+
+# OS
+Thumbs.db
+desktop.ini
+
+# Claude Code のローカル設定（個人の権限設定なので共有しない）
+.claude/settings.local.json
