@@ -1,0 +1,94 @@
+// Player aircraft: first-person camera with free look, flown by USkyFlightMovementComponent.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "SkyFlightPawn.generated.h"
+
+class UCameraComponent;
+class UInputAction;
+class UInputMappingContext;
+class USkyFlightMovementComponent;
+class USphereComponent;
+
+UCLASS()
+class SKYCOMBAT_API ASkyFlightPawn : public APawn
+{
+    GENERATED_BODY()
+
+public:
+    ASkyFlightPawn();
+
+    virtual void Tick(float DeltaTime) override;
+    virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+    virtual void NotifyControllerChanged() override;
+    virtual UPawnMovementComponent* GetMovementComponent() const override;
+
+    /** Free-look speed with the right stick (deg/s). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look", meta = (ClampMin = "0"))
+    float StickLookRate = 150.f;
+
+    /** Free-look sensitivity with the mouse. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look", meta = (ClampMin = "0"))
+    float MouseLookSensitivity = 1.f;
+
+    /** How far (deg) the view can turn away from the nose, left or right. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look", meta = (ClampMin = "0", ClampMax = "180"))
+    float MaxLookYaw = 170.f;
+
+    /** How quickly the view returns to the nose after pressing recenter, per second. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look", meta = (ClampMin = "0.1"))
+    float RecenterSpeed = 8.f;
+
+protected:
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<USphereComponent> Collision;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UCameraComponent> Camera;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<USkyFlightMovementComponent> FlightMovement;
+
+private:
+    /** Creates the input actions and key mappings once. All key assignments live here. */
+    void EnsureInputCreated();
+
+    void UpdateLook(float DeltaTime);
+    float GetInputValue(const UInputAction* Action) const;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputMappingContext> FlightMapping;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> PitchAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> RollAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> YawAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> ThrottleAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> StickLookYawAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> StickLookPitchAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> MouseLookYawAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> MouseLookPitchAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> RecenterAction;
+
+    /** View direction relative to the aircraft. */
+    FRotator LookRotation = FRotator::ZeroRotator;
+    bool bRecentering = false;
+};

@@ -1,0 +1,86 @@
+// SkyCombat flight tuning values. All numbers are placeholders meant to be tweaked while playing.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "SkyFlightTuning.generated.h"
+
+/**
+ * Flight tuning values grouped in one place so they can be tweaked live
+ * on the Pawn in the editor (including during PIE).
+ */
+USTRUCT(BlueprintType)
+struct FSkyFlightTuning
+{
+    GENERATED_BODY()
+
+    /** Engine thrust: acceleration (cm/s^2) applied at full throttle. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "6000"))
+    float EnginePower = 2400.f;
+
+    /** How fast the throttle follows input, per second (higher = snappier). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "10"))
+    float ThrottleResponse = 2.f;
+
+    /** Speed floor (cm/s): arcade-style, never flies slower than this. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "3000"))
+    float MinSpeed = 800.f;
+
+    /** Top speed (cm/s). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "12000"))
+    float MaxSpeed = 6000.f;
+
+    /** Drag strength: DragForce = Drag * Speed^2. Level top speed is about sqrt(EnginePower / Drag). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "0.001"))
+    float Drag = 0.000067f;
+
+    /** How much gravity affects forward speed (0 = ignored/easy, 1 = realistic-ish). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))
+    float GravityInfluence = 0.5f;
+
+    /** Max pitch rate (deg/s). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "360"))
+    float MaxPitchRate = 60.f;
+
+    /** Max roll rate (deg/s). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "720"))
+    float MaxRollRate = 140.f;
+
+    /** Max yaw rate (deg/s). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "360"))
+    float MaxYawRate = 40.f;
+
+    /** How sluggish controls feel: how fast angular velocity chases its target, per second. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "20"))
+    float ControlResponsiveness = 4.f;
+
+    /** Below this speed (cm/s), control authority starts dropping off. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "3000"))
+    float ControlAuthoritySpeedThreshold = 1600.f;
+
+    /** Minimum control authority retained even at zero speed (0-1). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+    float MinControlAuthority = 0.35f;
+
+    // --- Head motion (cockpit look-ahead / G-sway) ---
+
+    /** 0 = no head motion at all (motion-sickness safety). 1 = full effect below. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+    float HeadMotionStrength = 1.f;
+
+    /** How far (deg) the view leads into a turn, per unit of yaw+roll input. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", UIMin = "0", UIMax = "30"))
+    float TurnLeadAngle = 8.f;
+
+    /** How far (cm) the head sinks/rises per unit of pitch rate (approximate G feel). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", UIMin = "0", UIMax = "30"))
+    float GSinkOffset = 6.f;
+
+    /** How far (cm) the head is pushed back under forward acceleration. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", UIMin = "0", UIMax = "30"))
+    float AccelPushback = 4.f;
+
+    /** How quickly head motion offsets settle toward their target, per second. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "20"))
+    float HeadMotionResponsiveness = 5.f;
+};

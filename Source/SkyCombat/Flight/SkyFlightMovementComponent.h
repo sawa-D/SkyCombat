@@ -1,0 +1,44 @@
+// Arcade-style flight movement: always flies toward the nose, with tunable thrust, drag, and control response.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/PawnMovementComponent.h"
+#include "SkyFlightTuning.h"
+#include "SkyFlightMovementComponent.generated.h"
+
+UCLASS(ClassGroup = (Flight), meta = (BlueprintSpawnableComponent))
+class SKYCOMBAT_API USkyFlightMovementComponent : public UPawnMovementComponent
+{
+    GENERATED_BODY()
+
+public:
+    /** All the tunable flight numbers. Edit here (even live in PIE) to change the feel. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight Tuning")
+    FSkyFlightTuning Tuning;
+
+    /** Current forward airspeed (cm/s). Read-only at runtime; useful for HUD/debug. */
+    UPROPERTY(BlueprintReadOnly, Category = "Flight State")
+    float ForwardSpeed = 0.f;
+
+    /** Current angular velocity being applied (deg/s), body-local (Pitch, Yaw, Roll). */
+    UPROPERTY(BlueprintReadOnly, Category = "Flight State")
+    FRotator CurrentAngularVelocity = FRotator::ZeroRotator;
+
+    // -1..1 input setters (0..1 for throttle), called every frame from the owning Pawn.
+    void SetPitchInput(float Value) { PitchInput = FMath::Clamp(Value, -1.f, 1.f); }
+    void SetRollInput(float Value) { RollInput = FMath::Clamp(Value, -1.f, 1.f); }
+    void SetYawInput(float Value) { YawInput = FMath::Clamp(Value, -1.f, 1.f); }
+    void SetThrottleInput(float Value) { ThrottleInput = FMath::Clamp(Value, 0.f, 1.f); }
+
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+private:
+    float PitchInput = 0.f;
+    float RollInput = 0.f;
+    float YawInput = 0.f;
+    float ThrottleInput = 0.f;
+    float CurrentThrottle = 0.f;
+
+    float GetControlAuthority() const;
+};
