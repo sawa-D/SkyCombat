@@ -9,6 +9,8 @@
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
+class USceneComponent;
+class UStaticMesh;
 class USkyFlightMovementComponent;
 class USphereComponent;
 
@@ -42,6 +44,8 @@ public:
     float RecenterSpeed = 8.f;
 
 protected:
+    virtual void BeginPlay() override;
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<USphereComponent> Collision;
 
@@ -51,7 +55,16 @@ protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<USkyFlightMovementComponent> FlightMovement;
 
+    /** Placeholder cockpit (two sticks and a small console), fixed to the aircraft so head motion is visible against it. */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<USceneComponent> Cockpit;
+
 private:
+    /** Builds the placeholder cockpit from engine basic shapes. Constructor only. */
+    void CreateCockpit();
+    void CreateStick(const FString& Name, float Side, UStaticMesh* Cube, UStaticMesh* Cylinder, UStaticMesh* Sphere);
+    void CreateCockpitPart(const FString& Name, USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& SizeCm);
+
     /** Creates the input actions and key mappings once. All key assignments live here. */
     void EnsureInputCreated();
 

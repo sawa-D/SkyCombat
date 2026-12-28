@@ -2,15 +2,19 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "SkyFlightMovementComponent.h"
+#include "UObject/ConstructorHelpers.h"
 
 ASkyFlightPawn::ASkyFlightPawn()
 {
@@ -33,6 +37,71 @@ ASkyFlightPawn::ASkyFlightPawn()
     // Movement components tick before their owner by default, which would conflict.
     FlightMovement->bTickBeforeOwner = false;
     FlightMovement->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
+
+    CreateCockpit();
+}
+
+void ASkyFlightPawn::CreateCockpit()
+{
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+
+    Cockpit = CreateDefaultSubobject<USceneComponent>(TEXT("Cockpit"));
+    Cockpit->SetupAttachment(Collision);
+
+    // Positions are relative to the resting eye point and match docs/skycombat-concept.png at 100 deg FOV, 16:9.
+    CreateCockpitPart(TEXT("Console"), Cockpit, Cube.Object, FVector(50.f, 0.f, -41.f), FVector(20.f, 24.f, 4.f));
+    CreateStick(TEXT("LeftStick"), -1.f, Cube.Object, Cylinder.Object, Sphere.Object);
+    CreateStick(TEXT("RightStick"), 1.f, Cube.Object, Cylinder.Object, Sphere.Object);
+}
+
+void ASkyFlightPawn::CreateStick(const FString& Name, float Side, UStaticMesh* Cube, UStaticMesh* Cylinder, UStaticMesh* Sphere)
+{
+    CreateCockpitPart(Name + TEXT("Base"), Cockpit, Cube, FVector(58.f, Side * 57.7f, -42.f), FVector(12.f, 9.f, 4.f));
+
+    // Pivot at the foot of the stick; the top leans inward.
+    USceneComponent* Pivot = CreateDefaultSubobject<USceneComponent>(FName(*Name));
+    Pivot->SetupAttachment(Cockpit);
+    Pivot->SetRelativeLocationAndRotation(FVector(60.f, Side * 57.7f, -42.f), FRotator(0.f, 0.f, -Side * 13.f));
+
+    CreateCockpitPart(Name + TEXT("Shaft"), Pivot, Cylinder, FVector(0.f, 0.f, 4.f), FVector(2.8f, 2.8f, 8.f));
+    CreateCockpitPart(Name + TEXT("Grip"), Pivot, Cylinder, FVector(0.f, 0.f, 8.f), FVector(4.6f, 4.6f, 4.f));
+    CreateCockpitPart(Name + TEXT("GripBottom"), Pivot, Sphere, FVector(0.f, 0.f, 6.f), FVector(4.6f));
+    CreateCockpitPart(Name + TEXT("GripTop"), Pivot, Sphere, FVector(0.f, 0.f, 10.f), FVector(4.6f));
+}
+
+void ASkyFlightPawn::CreateCockpitPart(const FString& Name, USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& SizeCm)
+{
+    // The shapes' own material is a fixed checkerboard; this one has a Color parameter, set in BeginPlay.
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+
+    UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(*Name));
+    Part->SetupAttachment(Parent);
+    Part->SetStaticMesh(Mesh);
+    Part->SetMaterial(0, Material.Object);
+    Part->SetRelativeLocation(Location);
+    Part->SetRelativeScale3D(SizeCm / 100.f); // Basic shapes are 100 cm across.
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetCastShadow(false);
+}
+
+void ASkyFlightPawn::BeginPlay()
+{
+    Super::BeginPlay();
+
+    TArray<USceneComponent*> Parts;
+    Cockpit->GetChildrenComponents(true, Parts);
+    for (USceneComponent* Part : Parts)
+    {
+        if (UStaticMeshComponent* PartMesh = Cast<UStaticMeshComponent>(Part))
+        {
+            if (UMaterialInstanceDynamic* Material = PartMesh->CreateDynamicMaterialInstance(0))
+            {
+                Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.022f, 0.028f));
+            }
+        }
+    }
 }
 
 UPawnMovementComponent* ASkyFlightPawn::GetMovementComponent() const
