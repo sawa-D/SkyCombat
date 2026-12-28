@@ -1,10 +1,12 @@
 #include "SkyCombatGameMode.h"
 
+#include "SkyFlightHUD.h"
 #include "SkyFlightPawn.h"
 
 ASkyCombatGameMode::ASkyCombatGameMode()
 {
     DefaultPawnClass = ASkyFlightPawn::StaticClass();
+    HUDClass = ASkyFlightHUD::StaticClass();
 }
 
 APawn* ASkyCombatGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
