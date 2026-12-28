@@ -21,6 +21,10 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "Flight State")
     float ForwardSpeed = 0.f;
 
+    /** Current acceleration along the nose (cm/s^2), after thrust, gravity, drag and speed limits. */
+    UPROPERTY(BlueprintReadOnly, Category = "Flight State")
+    float ForwardAcceleration = 0.f;
+
     /** Current angular velocity being applied (deg/s), body-local (Pitch, Yaw, Roll). */
     UPROPERTY(BlueprintReadOnly, Category = "Flight State")
     FRotator CurrentAngularVelocity = FRotator::ZeroRotator;

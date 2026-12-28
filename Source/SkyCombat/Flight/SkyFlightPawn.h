@@ -56,6 +56,13 @@ private:
     void EnsureInputCreated();
 
     void UpdateLook(float DeltaTime);
+
+    /** Eases the head toward where the current turn, G and acceleration push it. */
+    void UpdateHeadMotion(float DeltaTime);
+
+    /** Combines free look and head motion into the camera transform. */
+    void ApplyCamera();
+
     float GetInputValue(const UInputAction* Action) const;
 
     UPROPERTY(Transient)
@@ -91,4 +98,8 @@ private:
     /** View direction relative to the aircraft. */
     FRotator LookRotation = FRotator::ZeroRotator;
     bool bRecentering = false;
+
+    /** Head motion at full strength; HeadMotionStrength is applied on output so 0 takes effect at once. */
+    FVector HeadOffset = FVector::ZeroVector;
+    float HeadLeadYaw = 0.f;
 };

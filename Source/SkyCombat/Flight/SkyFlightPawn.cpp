@@ -30,6 +30,8 @@ ASkyFlightPawn::ASkyFlightPawn()
     FlightMovement = CreateDefaultSubobject<USkyFlightMovementComponent>(TEXT("FlightMovement"));
     FlightMovement->SetUpdatedComponent(Collision);
     // Read input first, then move, so controls have no extra frame of delay.
+    // Movement components tick before their owner by default, which would conflict.
+    FlightMovement->bTickBeforeOwner = false;
     FlightMovement->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
 }
 
@@ -48,6 +50,8 @@ void ASkyFlightPawn::Tick(float DeltaTime)
     FlightMovement->SetThrottleInput(GetInputValue(ThrottleAction));
 
     UpdateLook(DeltaTime);
+    UpdateHeadMotion(DeltaTime);
+    ApplyCamera();
 }
 
 void ASkyFlightPawn::UpdateLook(float DeltaTime)
@@ -76,8 +80,33 @@ void ASkyFlightPawn::UpdateLook(float DeltaTime)
         LookRotation.Yaw = FMath::Clamp(LookRotation.Yaw + YawDelta, -MaxLookYaw, MaxLookYaw);
         LookRotation.Pitch = FMath::Clamp(LookRotation.Pitch + PitchDelta, -89.f, 89.f);
     }
+}
 
-    Camera->SetRelativeRotation(LookRotation);
+void ASkyFlightPawn::UpdateHeadMotion(float DeltaTime)
+{
+    const FSkyFlightTuning& Tuning = FlightMovement->Tuning;
+    const FRotator& Rate = FlightMovement->CurrentAngularVelocity;
+
+    // Each signal as a fraction of its maximum, -1..1.
+    auto Fraction = [](float Value, float Max)
+    {
+        return Max > 0.f ? FMath::Clamp(Value / Max, -1.f, 1.f) : 0.f;
+    };
+    const float Turn = FMath::Clamp(Fraction(Rate.Yaw, Tuning.MaxYawRate) + Fraction(Rate.Roll, Tuning.MaxRollRate), -1.f, 1.f);
+    const float Pull = Fraction(Rate.Pitch, Tuning.MaxPitchRate);
+    const float Accel = Fraction(FlightMovement->ForwardAcceleration, Tuning.EnginePower);
+
+    // Look into the turn, sink when pulling up, get pushed back when accelerating.
+    const FVector TargetOffset(-Accel * Tuning.AccelPushback, 0.f, -Pull * Tuning.GSinkOffset);
+    HeadOffset = FMath::VInterpTo(HeadOffset, TargetOffset, DeltaTime, Tuning.HeadMotionResponsiveness);
+    HeadLeadYaw = FMath::FInterpTo(HeadLeadYaw, Turn * Tuning.TurnLeadAngle, DeltaTime, Tuning.HeadMotionResponsiveness);
+}
+
+void ASkyFlightPawn::ApplyCamera()
+{
+    const float Strength = FlightMovement->Tuning.HeadMotionStrength;
+    const FRotator Rotation(LookRotation.Pitch, LookRotation.Yaw + HeadLeadYaw * Strength, 0.f);
+    Camera->SetRelativeLocationAndRotation(HeadOffset * Strength, Rotation);
 }
 
 float ASkyFlightPawn::GetInputValue(const UInputAction* Action) const

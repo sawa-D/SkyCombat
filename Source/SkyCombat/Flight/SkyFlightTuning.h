@@ -68,15 +68,15 @@ struct FSkyFlightTuning
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
     float HeadMotionStrength = 1.f;
 
-    /** How far (deg) the view leads into a turn, per unit of yaw+roll input. */
+    /** How far (deg) the view leads into a turn, at full yaw or roll rate. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", UIMin = "0", UIMax = "30"))
     float TurnLeadAngle = 8.f;
 
-    /** How far (cm) the head sinks/rises per unit of pitch rate (approximate G feel). */
+    /** How far (cm) the head sinks/rises at full pitch rate (approximate G feel). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", UIMin = "0", UIMax = "30"))
     float GSinkOffset = 6.f;
 
-    /** How far (cm) the head is pushed back under forward acceleration. */
+    /** How far (cm) the head is pushed back when accelerating at full EnginePower. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0", UIMin = "0", UIMax = "30"))
     float AccelPushback = 4.f;
 

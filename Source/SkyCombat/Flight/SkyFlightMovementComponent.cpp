@@ -21,6 +21,8 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
     const FQuat NewRotation = (UpdatedComponent->GetComponentQuat() * DeltaRotation).GetNormalized();
     const FVector Forward = NewRotation.GetForwardVector();
 
+    const float PreviousSpeed = ForwardSpeed;
+
     // Speed: thrust, plus gravity along the nose (climbing slows, diving accelerates).
     CurrentThrottle = FMath::FInterpTo(CurrentThrottle, ThrottleInput, DeltaTime, Tuning.ThrottleResponse);
     const float Thrust = CurrentThrottle * Tuning.EnginePower;
@@ -30,6 +32,7 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
     // Quadratic drag, integrated implicitly so it stays stable at low frame rates.
     ForwardSpeed /= 1.f + Tuning.Drag * FMath::Abs(ForwardSpeed) * DeltaTime;
     ForwardSpeed = FMath::Clamp(ForwardSpeed, Tuning.MinSpeed, FMath::Max(Tuning.MinSpeed, Tuning.MaxSpeed));
+    ForwardAcceleration = (ForwardSpeed - PreviousSpeed) / DeltaTime;
 
     // Always fly toward the nose.
     Velocity = Forward * ForwardSpeed;
