@@ -15,24 +15,24 @@ struct FSkyFlightTuning
     GENERATED_BODY()
 
     /** Engine thrust: acceleration (cm/s^2) applied at full throttle. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "6000"))
-    float EnginePower = 2400.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "20000"))
+    float EnginePower = 9600.f;
 
     /** How fast the throttle follows input, per second (higher = snappier). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "10"))
     float ThrottleResponse = 2.f;
 
     /** Speed floor (cm/s): arcade-style, never flies slower than this. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "3000"))
-    float MinSpeed = 800.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "10000"))
+    float MinSpeed = 3200.f;
 
     /** Top speed (cm/s). */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "12000"))
-    float MaxSpeed = 6000.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "40000"))
+    float MaxSpeed = 24000.f;
 
     /** Drag strength: DragForce = Drag * Speed^2. Level top speed is about sqrt(EnginePower / Drag). */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "0.001"))
-    float Drag = 0.000067f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "0.0002"))
+    float Drag = 0.0000167f;
 
     /** How much gravity affects forward speed (0 = ignored/easy, 1 = realistic-ish). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))
@@ -50,13 +50,21 @@ struct FSkyFlightTuning
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "360"))
     float MaxYawRate = 40.f;
 
+    /** Assisted turn (A/D): how fast the heading changes (deg/s). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "180"))
+    float AssistedTurnRate = 45.f;
+
+    /** Assisted turn (A/D): how far the aircraft banks (deg) while turning. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "80", UIMin = "0", UIMax = "80"))
+    float AssistedBankAngle = 50.f;
+
     /** How sluggish controls feel: how fast angular velocity chases its target, per second. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "20"))
     float ControlResponsiveness = 4.f;
 
     /** Below this speed (cm/s), control authority starts dropping off. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "3000"))
-    float ControlAuthoritySpeedThreshold = 1600.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "15000"))
+    float ControlAuthoritySpeedThreshold = 6400.f;
 
     /** Minimum control authority retained even at zero speed (0-1). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))

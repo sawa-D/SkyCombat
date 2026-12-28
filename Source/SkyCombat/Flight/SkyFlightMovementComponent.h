@@ -33,7 +33,12 @@ public:
     void SetPitchInput(float Value) { PitchInput = FMath::Clamp(Value, -1.f, 1.f); }
     void SetRollInput(float Value) { RollInput = FMath::Clamp(Value, -1.f, 1.f); }
     void SetYawInput(float Value) { YawInput = FMath::Clamp(Value, -1.f, 1.f); }
+    /** Assisted turn: banks into the turn by itself and levels the wings on release. Using roll input switches the assist off. */
+    void SetTurnInput(float Value) { TurnInput = FMath::Clamp(Value, -1.f, 1.f); }
     void SetThrottleInput(float Value) { ThrottleInput = FMath::Clamp(Value, 0.f, 1.f); }
+
+    /** How hard the aircraft is turning, -1 (left) to 1 (right). */
+    float GetTurnFraction() const;
 
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -42,7 +47,16 @@ private:
     float RollInput = 0.f;
     float YawInput = 0.f;
     float ThrottleInput = 0.f;
+    float TurnInput = 0.f;
     float CurrentThrottle = 0.f;
 
+    /** On after turn input, off after roll input, so manual rolls are left alone. */
+    bool bTurnAssist = true;
+    /** Assisted motion against the horizon (deg/s): nose up, and turn to the right. */
+    float ClimbRate = 0.f;
+    float TurnRate = 0.f;
+
     float GetControlAuthority() const;
+
+    void UpdateAngularVelocity(float DeltaTime);
 };

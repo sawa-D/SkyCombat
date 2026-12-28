@@ -116,6 +116,7 @@ void ASkyFlightPawn::Tick(float DeltaTime)
     FlightMovement->SetPitchInput(GetInputValue(PitchAction));
     FlightMovement->SetRollInput(GetInputValue(RollAction));
     FlightMovement->SetYawInput(GetInputValue(YawAction));
+    FlightMovement->SetTurnInput(GetInputValue(TurnAction));
     FlightMovement->SetThrottleInput(GetInputValue(ThrottleAction));
 
     UpdateLook(DeltaTime);
@@ -161,7 +162,7 @@ void ASkyFlightPawn::UpdateHeadMotion(float DeltaTime)
     {
         return Max > 0.f ? FMath::Clamp(Value / Max, -1.f, 1.f) : 0.f;
     };
-    const float Turn = FMath::Clamp(Fraction(Rate.Yaw, Tuning.MaxYawRate) + Fraction(Rate.Roll, Tuning.MaxRollRate), -1.f, 1.f);
+    const float Turn = FlightMovement->GetTurnFraction();
     const float Pull = Fraction(Rate.Pitch, Tuning.MaxPitchRate);
     const float Accel = Fraction(FlightMovement->ForwardAcceleration, Tuning.EnginePower);
 
@@ -208,22 +209,24 @@ void ASkyFlightPawn::EnsureInputCreated()
         }
     };
 
-    // Pull back (stick down / S) raises the nose, like a real stick.
+    // The gamepad works like a real stick (pull back to climb); the keyboard points the nose where you press.
     PitchAction = MakeAction(TEXT("Pitch"));
     Map(PitchAction, EKeys::Gamepad_LeftY, true);
-    Map(PitchAction, EKeys::S);
-    Map(PitchAction, EKeys::W, true);
+    Map(PitchAction, EKeys::W);
+    Map(PitchAction, EKeys::S, true);
 
     RollAction = MakeAction(TEXT("Roll"));
     Map(RollAction, EKeys::Gamepad_LeftX);
-    Map(RollAction, EKeys::D);
-    Map(RollAction, EKeys::A, true);
+    Map(RollAction, EKeys::E);
+    Map(RollAction, EKeys::Q, true);
 
     YawAction = MakeAction(TEXT("Yaw"));
     Map(YawAction, EKeys::Gamepad_RightShoulder);
     Map(YawAction, EKeys::Gamepad_LeftShoulder, true);
-    Map(YawAction, EKeys::E);
-    Map(YawAction, EKeys::Q, true);
+
+    TurnAction = MakeAction(TEXT("Turn"));
+    Map(TurnAction, EKeys::D);
+    Map(TurnAction, EKeys::A, true);
 
     ThrottleAction = MakeAction(TEXT("Throttle"));
     Map(ThrottleAction, EKeys::Gamepad_RightTriggerAxis);
@@ -251,7 +254,7 @@ void ASkyFlightPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
     EnsureInputCreated();
 
     UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
-    for (const UInputAction* Action : { PitchAction.Get(), RollAction.Get(), YawAction.Get(), ThrottleAction.Get(),
+    for (const UInputAction* Action : { PitchAction.Get(), RollAction.Get(), YawAction.Get(), TurnAction.Get(), ThrottleAction.Get(),
         StickLookYawAction.Get(), StickLookPitchAction.Get(), MouseLookYawAction.Get(), MouseLookPitchAction.Get(), RecenterAction.Get() })
     {
         Input->BindActionValue(Action);

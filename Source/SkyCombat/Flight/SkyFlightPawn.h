@@ -91,6 +91,9 @@ private:
     TObjectPtr<UInputAction> YawAction;
 
     UPROPERTY(Transient)
+    TObjectPtr<UInputAction> TurnAction;
+
+    UPROPERTY(Transient)
     TObjectPtr<UInputAction> ThrottleAction;
 
     UPROPERTY(Transient)

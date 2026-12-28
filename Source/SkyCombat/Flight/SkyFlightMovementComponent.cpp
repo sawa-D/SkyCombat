@@ -9,12 +9,7 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
         return;
     }
 
-    // Rotation. Components are interpolated separately because RInterpTo would wrap rates beyond 180 deg/s.
-    const float Authority = GetControlAuthority();
-    const float Response = Tuning.ControlResponsiveness;
-    CurrentAngularVelocity.Pitch = FMath::FInterpTo(CurrentAngularVelocity.Pitch, PitchInput * Tuning.MaxPitchRate * Authority, DeltaTime, Response);
-    CurrentAngularVelocity.Yaw = FMath::FInterpTo(CurrentAngularVelocity.Yaw, YawInput * Tuning.MaxYawRate * Authority, DeltaTime, Response);
-    CurrentAngularVelocity.Roll = FMath::FInterpTo(CurrentAngularVelocity.Roll, RollInput * Tuning.MaxRollRate * Authority, DeltaTime, Response);
+    UpdateAngularVelocity(DeltaTime);
 
     // Right-multiplying applies the rotation in body space.
     const FQuat DeltaRotation = (CurrentAngularVelocity * DeltaTime).Quaternion();
@@ -47,6 +42,80 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
     }
 
     UpdateComponentVelocity();
+}
+
+void USkyFlightMovementComponent::UpdateAngularVelocity(float DeltaTime)
+{
+    const float Authority = GetControlAuthority();
+    const float Response = Tuning.ControlResponsiveness;
+    const float PitchTarget = PitchInput * Tuning.MaxPitchRate * Authority;
+    const float YawTarget = YawInput * Tuning.MaxYawRate * Authority;
+    FRotator& Rates = CurrentAngularVelocity;
+
+    const float Bank = FRotator::NormalizeAxis(UpdatedComponent->GetComponentRotation().Roll);
+    const bool bInverted = FMath::Abs(Bank) > 90.f;
+    // Inverted, the climb axis flips so that a loop carries on over the top.
+    const float Upright = bInverted ? -1.f : 1.f;
+    float BankSin, BankCos;
+    FMath::SinCos(&BankSin, &BankCos, FMath::DegreesToRadians(Bank));
+
+    if (RollInput != 0.f)
+    {
+        bTurnAssist = false;
+    }
+    else if (TurnInput != 0.f && !bTurnAssist)
+    {
+        // Carry the current motion over so that taking control does not jerk.
+        bTurnAssist = true;
+        ClimbRate = (Rates.Pitch * BankCos - Rates.Yaw * BankSin) * Upright;
+        TurnRate = Rates.Pitch * BankSin + Rates.Yaw * BankCos;
+    }
+
+    // Rates are interpolated separately because RInterpTo would wrap beyond 180 deg/s.
+    if (!bTurnAssist)
+    {
+        Rates.Pitch = FMath::FInterpTo(Rates.Pitch, PitchTarget, DeltaTime, Response);
+        Rates.Yaw = FMath::FInterpTo(Rates.Yaw, YawTarget, DeltaTime, Response);
+        Rates.Roll = FMath::FInterpTo(Rates.Roll, RollInput * Tuning.MaxRollRate * Authority, DeltaTime, Response);
+        return;
+    }
+
+    // "Left" and "level" lose their meaning near vertical, so the assist fades out there.
+    const float Horizontal = UpdatedComponent->GetForwardVector().Size2D();
+    const float Weight = FMath::SmoothStep(0.2f, 0.5f, Horizontal);
+
+    // Smooth the turn and climb as seen against the horizon, then convert with the current bank.
+    // Smoothing the body rates instead would lag behind the bank and make turns lose height.
+    ClimbRate = FMath::FInterpTo(ClimbRate, PitchTarget, DeltaTime, Response);
+    TurnRate = FMath::FInterpTo(TurnRate, (TurnInput * Tuning.AssistedTurnRate * Authority + YawTarget) * Weight, DeltaTime, Response);
+    Rates.Pitch = ClimbRate * BankCos * Upright + TurnRate * BankSin;
+    Rates.Yaw = -ClimbRate * BankSin * Upright + TurnRate * BankCos;
+
+    // Hold the bank for the turn, or level the wings. Not while pulling through a loop, which rolling would break up.
+    float RollTarget = 0.f;
+    if (!bInverted || PitchInput == 0.f)
+    {
+        const float BankError = FRotator::NormalizeAxis(TurnInput * Tuning.AssistedBankAngle - Bank);
+        // Half the control response settles quickly with almost no overshoot.
+        RollTarget = BankError * Response * 0.5f;
+        // Turning while climbing or diving also changes the bank; cancel that.
+        RollTarget -= TurnRate * UpdatedComponent->GetForwardVector().Z / FMath::Max(Horizontal, 0.2f);
+        RollTarget = FMath::Clamp(RollTarget, -Tuning.MaxRollRate, Tuning.MaxRollRate) * Weight * Authority;
+    }
+    Rates.Roll = FMath::FInterpTo(Rates.Roll, RollTarget, DeltaTime, Response);
+}
+
+float USkyFlightMovementComponent::GetTurnFraction() const
+{
+    auto Fraction = [](float Value, float Max)
+    {
+        return Max > 0.f ? Value / Max : 0.f;
+    };
+    // With the assist, follow the turn alone so that levelling the wings does not swing the view the other way.
+    const float Turn = bTurnAssist
+        ? Fraction(TurnRate, Tuning.AssistedTurnRate)
+        : Fraction(CurrentAngularVelocity.Yaw, Tuning.MaxYawRate) + Fraction(CurrentAngularVelocity.Roll, Tuning.MaxRollRate);
+    return FMath::Clamp(Turn, -1.f, 1.f);
 }
 
 float USkyFlightMovementComponent::GetControlAuthority() const
