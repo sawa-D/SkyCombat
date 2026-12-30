@@ -118,6 +118,20 @@ float USkyFlightMovementComponent::GetTurnFraction() const
     return FMath::Clamp(Turn, -1.f, 1.f);
 }
 
+float USkyFlightMovementComponent::GetSpeedFraction() const
+{
+    const float Range = Tuning.MaxSpeed - Tuning.MinSpeed;
+    return Range > 0.f ? FMath::Clamp((ForwardSpeed - Tuning.MinSpeed) / Range, 0.f, 1.f) : 0.f;
+}
+
+float USkyFlightMovementComponent::GetTurnLoad() const
+{
+    // Turning acceleration is turn rate times speed; rolling does not bend the flight path.
+    const float Rate = FMath::Sqrt(FMath::Square(CurrentAngularVelocity.Pitch) + FMath::Square(CurrentAngularVelocity.Yaw));
+    const float MaxLoad = Tuning.MaxPitchRate * Tuning.MaxSpeed;
+    return MaxLoad > 0.f ? FMath::Clamp(Rate * ForwardSpeed / MaxLoad, 0.f, 1.f) : 0.f;
+}
+
 float USkyFlightMovementComponent::GetControlAuthority() const
 {
     if (Tuning.ControlAuthoritySpeedThreshold <= 0.f)

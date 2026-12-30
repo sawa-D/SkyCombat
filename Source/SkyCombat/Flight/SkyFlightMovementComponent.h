@@ -40,6 +40,12 @@ public:
     /** How hard the aircraft is turning, -1 (left) to 1 (right). */
     float GetTurnFraction() const;
 
+    /** Airspeed as a fraction of the range from MinSpeed (0) to MaxSpeed (1). */
+    float GetSpeedFraction() const;
+
+    /** Rough G load, 0 (straight) to 1 (hardest pull at top speed): turning tighter or faster both raise it. */
+    float GetTurnLoad() const;
+
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:

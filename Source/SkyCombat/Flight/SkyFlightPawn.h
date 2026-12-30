@@ -73,7 +73,10 @@ private:
     /** Eases the head toward where the current turn, G and acceleration push it. */
     void UpdateHeadMotion(float DeltaTime);
 
-    /** Combines free look and head motion into the camera transform. */
+    /** Updates vibration, field of view and edge darkening from speed and turn load. */
+    void UpdateSpeedFeel(float DeltaTime);
+
+    /** Combines free look, head motion and vibration into the camera transform. */
     void ApplyCamera();
 
     float GetInputValue(const UInputAction* Action) const;
@@ -118,4 +121,12 @@ private:
     /** Head motion at full strength; HeadMotionStrength is applied on output so 0 takes effect at once. */
     FVector HeadOffset = FVector::ZeroVector;
     float HeadLeadYaw = 0.f;
+
+    /** Vibration, already scaled by ShakeStrength. */
+    FVector ShakeOffset = FVector::ZeroVector;
+    FRotator ShakeRotation = FRotator::ZeroRotator;
+    float ShakeTime = 0.f;
+
+    /** Edge darkening at full strength, 0-1. */
+    float TurnVignette = 0.f;
 };

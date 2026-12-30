@@ -16,6 +16,21 @@
 #include "SkyFlightMovementComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+    /** Field of view (deg) at minimum speed. The cockpit placement is designed for this. */
+    constexpr float BaseFieldOfView = 100.f;
+    /** Vignette intensity in the hardest turn; the engine's default look is 0.4. */
+    constexpr float FullVignetteIntensity = 1.f;
+    /** How quickly the edges darken and clear again, per second. */
+    constexpr float VignetteResponse = 2.5f;
+
+    /** Vibration at ShakeStrength 1 in the worst case: noise steps per second, cm and deg. */
+    constexpr float ShakeFrequency = 14.f;
+    constexpr float ShakeDistance = 0.3f;
+    constexpr float ShakeAngle = 0.12f;
+}
+
 ASkyFlightPawn::ASkyFlightPawn()
 {
     PrimaryActorTick.bCanEverTick = true;
@@ -29,7 +44,14 @@ ASkyFlightPawn::ASkyFlightPawn()
     Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
     Camera->SetupAttachment(Collision);
     Camera->bUsePawnControlRotation = false;
-    Camera->SetFieldOfView(100.f);
+    Camera->SetFieldOfView(BaseFieldOfView);
+    // The cockpit keeps this field of view, so it stays small when speed widens the outside view.
+    Camera->bEnableFirstPersonFieldOfView = true;
+    Camera->FirstPersonFieldOfView = BaseFieldOfView;
+    // Blended over the level's own vignette by weight, in UpdateSpeedFeel.
+    Camera->PostProcessSettings.bOverride_VignetteIntensity = true;
+    Camera->PostProcessSettings.VignetteIntensity = FullVignetteIntensity;
+    Camera->PostProcessBlendWeight = 0.f;
 
     FlightMovement = CreateDefaultSubobject<USkyFlightMovementComponent>(TEXT("FlightMovement"));
     FlightMovement->SetUpdatedComponent(Collision);
@@ -84,6 +106,7 @@ void ASkyFlightPawn::CreateCockpitPart(const FString& Name, USceneComponent* Par
     Part->SetRelativeScale3D(SizeCm / 100.f); // Basic shapes are 100 cm across.
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetCastShadow(false);
+    Part->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
 }
 
 void ASkyFlightPawn::BeginPlay()
@@ -121,6 +144,7 @@ void ASkyFlightPawn::Tick(float DeltaTime)
 
     UpdateLook(DeltaTime);
     UpdateHeadMotion(DeltaTime);
+    UpdateSpeedFeel(DeltaTime);
     ApplyCamera();
 }
 
@@ -172,11 +196,37 @@ void ASkyFlightPawn::UpdateHeadMotion(float DeltaTime)
     HeadLeadYaw = FMath::FInterpTo(HeadLeadYaw, Turn * Tuning.TurnLeadAngle, DeltaTime, Tuning.HeadMotionResponsiveness);
 }
 
+void ASkyFlightPawn::UpdateSpeedFeel(float DeltaTime)
+{
+    const FSkyFlightTuning& Tuning = FlightMovement->Tuning;
+    const float Speed = FlightMovement->GetSpeedFraction();
+    const float Load = FlightMovement->GetTurnLoad();
+
+    Camera->SetFieldOfView(BaseFieldOfView + Speed * Tuning.SpeedFovIncrease);
+
+    // Squared so that it is calm at cruise and only builds up near the limits.
+    const float Shake = FMath::Min(0.4f * Speed * Speed + 0.6f * Load * Load, 1.f) * Tuning.ShakeStrength;
+    ShakeTime += DeltaTime * ShakeFrequency;
+    auto Noise = [this](float Channel)
+    {
+        // Far apart on the noise line, so the axes move independently.
+        return FMath::PerlinNoise1D(ShakeTime + Channel * 37.3f);
+    };
+    // The offset moves the cockpit in view; the rotation moves the outside world.
+    ShakeOffset = FVector(0.f, Noise(0.f), Noise(1.f)) * ShakeDistance * Shake;
+    ShakeRotation = FRotator(Noise(2.f), Noise(3.f), Noise(4.f)) * ShakeAngle * Shake;
+
+    const float VignetteTarget = FMath::SmoothStep(Tuning.TurnVignetteThreshold, 1.f, Load);
+    TurnVignette = FMath::FInterpTo(TurnVignette, VignetteTarget, DeltaTime, VignetteResponse);
+    Camera->PostProcessBlendWeight = TurnVignette * Tuning.TurnVignetteStrength;
+}
+
 void ASkyFlightPawn::ApplyCamera()
 {
     const float Strength = FlightMovement->Tuning.HeadMotionStrength;
     const FRotator Rotation(LookRotation.Pitch, LookRotation.Yaw + HeadLeadYaw * Strength, 0.f);
-    Camera->SetRelativeLocationAndRotation(HeadOffset * Strength, Rotation);
+    // Vibration is applied in view space, so it feels the same wherever the player looks.
+    Camera->SetRelativeLocationAndRotation(HeadOffset * Strength + ShakeOffset, Rotation.Quaternion() * ShakeRotation.Quaternion());
 }
 
 float ASkyFlightPawn::GetInputValue(const UInputAction* Action) const

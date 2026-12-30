@@ -91,4 +91,22 @@ struct FSkyFlightTuning
     /** How quickly head motion offsets settle toward their target, per second. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadMotion", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "20"))
     float HeadMotionResponsiveness = 5.f;
+
+    // --- Sense of speed. Each effect can be turned off on its own by setting it to 0. ---
+
+    /** How much (deg) the field of view widens from MinSpeed to MaxSpeed. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "30", UIMin = "0", UIMax = "30"))
+    float SpeedFovIncrease = 8.f;
+
+    /** View vibration from high speed and hard turns. 0 = none, 1 = normal. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "3", UIMin = "0", UIMax = "3"))
+    float ShakeStrength = 1.f;
+
+    /** How much the edges of the view darken in hard turns. 0 = none, 1 = full. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+    float TurnVignetteStrength = 1.f;
+
+    /** Turn load (0-1, see GetTurnLoad) at which the edges start to darken. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "0.95", UIMin = "0", UIMax = "0.95"))
+    float TurnVignetteThreshold = 0.45f;
 };
