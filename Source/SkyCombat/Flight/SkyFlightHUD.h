@@ -6,6 +6,7 @@
 #include "GameFramework/HUD.h"
 #include "SkyFlightHUD.generated.h"
 
+class ASkyFlightPawn;
 class UFont;
 struct FCanvasUVTri;
 
@@ -30,6 +31,16 @@ private:
     void DrawRadar(const APawn& Pawn, const FVector2D& Center, float Scale);
     void UpdateRadar(const APawn& Pawn);
 
+    /** Enemy box, lock, gun aim, warnings, ammunition and damage. */
+    void DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Radar, float Scale);
+    void DrawTarget(const ASkyFlightPawn& Pawn, float Scale);
+    void DrawMessages(const ASkyFlightPawn& Pawn, float Scale);
+
+    /** A mark on the radar; things out of range stay on the rim. */
+    void DrawBlip(const APawn& Pawn, const FVector& Location, const FVector2D& Center, float Size, float Scale);
+
+    void DrawCentered(const FString& Text, float PixelHeight, float CenterX, float TopY, float Scale, const FLinearColor& Color);
+
     /** Draws a number with its unit below, extending left or right from EdgeX. */
     void DrawReadout(int32 Value, const TCHAR* Unit, float EdgeX, float CenterY, bool bAlignRight, float Scale);
 
@@ -51,4 +62,10 @@ private:
     TArray<float> RadarClouds;
     FVector2D RadarOrigin = FVector2D::ZeroVector;
     double NextRadarTime = 0.0;
+
+    /** Colour of lines and rings; green unless something sets it for a while. */
+    FLinearColor LineColor;
+
+    /** When the current enemy was shot down, or negative. */
+    double DestroyedTime = -1.0;
 };

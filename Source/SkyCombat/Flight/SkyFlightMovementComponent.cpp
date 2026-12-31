@@ -106,6 +106,13 @@ void USkyFlightMovementComponent::UpdateAngularVelocity(float DeltaTime)
     Rates.Roll = FMath::FInterpTo(Rates.Roll, RollTarget, DeltaTime, Response);
 }
 
+void USkyFlightMovementComponent::UpdateIcing(float CloudDensity, float DeltaTime)
+{
+    // Thin cloud neither builds nor melts much, so brushing past an edge is safe.
+    const float Rate = CloudDensity > 0.f ? CloudDensity / Tuning.IceBuildTime : -1.f / Tuning.IceMeltTime;
+    Icing = FMath::Clamp(Icing + Rate * DeltaTime, 0.f, 1.f);
+}
+
 float USkyFlightMovementComponent::GetTurnFraction() const
 {
     auto Fraction = [](float Value, float Max)

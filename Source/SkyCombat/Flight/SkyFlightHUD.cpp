@@ -9,6 +9,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "RenderUtils.h"
+#include "../Combat/SkyBattlefield.h"
+#include "../Combat/SkyCombatantComponent.h"
 #include "../Sky/SkyCloudscape.h"
 #include "SkyFlightMovementComponent.h"
 #include "SkyFlightPawn.h"
@@ -19,6 +21,7 @@ namespace
     // All sizes are pixels on a 1080-high screen.
     const FLinearColor HudGreen(FColor(51, 245, 140));
     const FLinearColor HudOrange(FColor(255, 160, 40));
+    const FLinearColor HudRed(FColor(255, 60, 45));
     const FLinearColor RadarBack(0.005f, 0.02f, 0.03f, 0.6f);
     const FLinearColor RadarCloud(0.35f, 0.65f, 0.8f, 0.45f);
     constexpr float RadarRadius = 72.f;
@@ -55,6 +58,7 @@ ASkyFlightHUD::ASkyFlightHUD()
 {
     static ConstructorHelpers::FObjectFinder<UFont> Font(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
     HudFont = Font.Object;
+    LineColor = HudGreen;
 }
 
 void ASkyFlightHUD::DrawHUD()
@@ -83,7 +87,213 @@ void ASkyFlightHUD::DrawHUD()
     if (const ASkyFlightPawn* FlightPawn = Cast<ASkyFlightPawn>(Pawn))
     {
         DrawIceGauge(FlightPawn->GetIce(), CenterX - (RadarRadius + 32.f) * Scale, Radar.Y, Scale);
+        DrawCombat(*FlightPawn, Radar, Scale);
     }
+}
+
+void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Radar, float Scale)
+{
+    const USkyCombatantComponent* Self = Pawn.GetCombatant();
+    const ASkyBattlefield* Battlefield = Pawn.GetBattlefield();
+    if (!Self || !Battlefield)
+    {
+        return;
+    }
+
+    // A hit washes the picture red for a moment.
+    if (Pawn.GetHitFlash() > 0.f || Self->IsDown())
+    {
+        const float Amount = Self->IsDown() ? 0.35f : 0.3f * Pawn.GetHitFlash();
+        TArray<FCanvasUVTri> Screen;
+        AddQuad(Screen, FVector2D(0.0, 0.0), FVector2D(Canvas->ClipX, 0.0), FVector2D(Canvas->ClipX, Canvas->ClipY), FVector2D(0.0, Canvas->ClipY));
+        DrawShape(Screen, FLinearColor(0.6f, 0.02f, 0.01f, Amount));
+    }
+
+    DrawTarget(Pawn, Scale);
+
+    // Radar: the enemy unless cloud hides it, and missiles on their way here.
+    LineColor = HudRed;
+    const USkyCombatantComponent* Enemy = Self->GetTarget();
+    if (Enemy && !Enemy->IsDown() && !Enemy->IsHidden())
+    {
+        DrawBlip(Pawn, Enemy->GetLocation(), Radar, 5.f, Scale);
+    }
+    for (const FSkyMissile& Missile : Battlefield->GetMissiles())
+    {
+        if (Missile.Target.Get() == Self)
+        {
+            DrawBlip(Pawn, Missile.Location, Radar, 2.5f, Scale);
+        }
+    }
+    LineColor = HudGreen;
+
+    // Ammunition, right of the radar.
+    const float Left = Radar.X + (RadarRadius + 32.f) * Scale;
+    DrawTextAt(TEXT("GUN"), TEXT("Regular"), 19.f, Left, Radar.Y - 26.f * Scale, false, Scale, HudGreen);
+    DrawTextAt(FString::FromInt(Self->GetBullets()), TEXT("Bold"), 24.f, Left + 48.f * Scale, Radar.Y - 29.f * Scale, false, Scale, Self->GetBullets() > 0 ? HudGreen : HudOrange);
+    DrawTextAt(TEXT("MSL"), TEXT("Regular"), 19.f, Left, Radar.Y + 4.f * Scale, false, Scale, HudGreen);
+    DrawTextAt(FString::FromInt(Self->GetMissiles()), TEXT("Bold"), 24.f, Left + 48.f * Scale, Radar.Y + 1.f * Scale, false, Scale, Self->GetReadyMissiles() > 0 ? HudGreen : HudOrange);
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        TArray<FCanvasUVTri> Rail;
+        const FVector2D Min(Left + (88.f + Index * 12.f) * Scale, Radar.Y + 6.f * Scale);
+        const FVector2D Max = Min + FVector2D(7.0, 18.0) * Scale;
+        AddQuad(Rail, Min, FVector2D(Max.X, Min.Y), Max, FVector2D(Min.X, Max.Y));
+        DrawShape(Rail, Index < Self->GetReadyMissiles() ? HudGreen : FLinearColor(0.f, 0.f, 0.f, 0.35f));
+    }
+
+    // Damage, below the ice gauge. A stand-in until monitors break (stage 5).
+    const int32 Total = FMath::RoundToInt(Self->MaxHealth);
+    const int32 Lost = FMath::RoundToInt((1.f - Self->GetHealthFraction()) * Self->MaxHealth);
+    if (Lost > 0)
+    {
+        const float Right = Radar.X - (RadarRadius + 32.f) * Scale;
+        const float Start = Right - Total * 14.f * Scale;
+        for (int32 Index = 0; Index < Total; ++Index)
+        {
+            TArray<FCanvasUVTri> Segment;
+            const FVector2D Min(Start + Index * 14.f * Scale, Radar.Y + 21.f * Scale);
+            const FVector2D Max = Min + FVector2D(10.0, 18.0) * Scale;
+            AddQuad(Segment, Min, FVector2D(Max.X, Min.Y), Max, FVector2D(Min.X, Max.Y));
+            DrawShape(Segment, Index < Lost ? HudRed : FLinearColor(0.f, 0.f, 0.f, 0.35f));
+        }
+        DrawTextAt(TEXT("DMG"), TEXT("Regular"), 21.f, Start - 6.f * Scale, Radar.Y + 17.f * Scale, true, Scale, HudRed);
+    }
+
+    DrawMessages(Pawn, Scale);
+}
+
+void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
+{
+    const USkyCombatantComponent* Self = Pawn.GetCombatant();
+    const USkyCombatantComponent* Enemy = Self->GetTarget();
+    if (!Enemy || !Self->SeesTarget())
+    {
+        return;
+    }
+
+    FVector ViewLocation;
+    FRotator ViewRotation;
+    PlayerOwner->GetPlayerViewPoint(ViewLocation, ViewRotation);
+    const FVector2D ScreenCenter(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
+    const double Focal = ScreenCenter.X / ASkyFlightPawn::GetTanHalfFov(PlayerOwner);
+    // Camera space: X forward, Y right, Z up.
+    auto ToView = [&](const FVector& Location) { return ViewRotation.UnrotateVector(Location - ViewLocation); };
+    auto ToScreen = [&](const FVector& View) { return ScreenCenter + FVector2D(View.Y, -View.Z) / View.X * Focal; };
+
+    const FVector View = ToView(Enemy->GetLocation());
+    const double Distance = View.Size();
+    const FVector2D Point = View.X > 1.0 ? ToScreen(View) : FVector2D(-1.0, -1.0);
+    const double Margin = 30.0 * Scale;
+    const bool bOnScreen = View.X > 1.0 && Point.X > Margin && Point.Y > Margin && Point.X < Canvas->ClipX - Margin && Point.Y < Canvas->ClipY - Margin;
+
+    LineColor = HudRed;
+    if (!bOnScreen)
+    {
+        // An arrow around the middle shows which way to turn.
+        const FVector2D Way = FVector2D(View.Y, -View.Z).GetSafeNormal();
+        const FVector2D Across(-Way.Y, Way.X);
+        const FVector2D Tip = ScreenCenter + Way * 250.0 * Scale;
+        for (const double Side : { -1.0, 1.0 })
+        {
+            DrawHudLine(Tip, Tip - Way * 22.0 * Scale + Across * Side * 15.0 * Scale, 3.f * Scale);
+        }
+        LineColor = HudGreen;
+        return;
+    }
+
+    const bool bLocked = Self->GetLock() >= 1.f;
+    const double Half = FMath::Max(17.0 * Scale, 1500.0 / Distance * Focal);
+    const float Thickness = (bLocked ? 3.f : 2.f) * Scale;
+    const FVector2D Corners[] = { Point + FVector2D(-Half, -Half), Point + FVector2D(Half, -Half), Point + FVector2D(Half, Half), Point + FVector2D(-Half, Half) };
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        DrawHudLine(Corners[Index], Corners[(Index + 1) % 4], Thickness);
+    }
+    DrawTextAt(FString::Printf(TEXT("%.1f km"), Distance / 100000.0), TEXT("Bold"), 21.f, Point.X + Half + 8.f * Scale, Point.Y - 13.f * Scale, false, Scale, HudRed);
+
+    // A diamond closes in on the box while the lock builds.
+    if (Self->GetLock() > 0.f)
+    {
+        const double Size = Half * 1.45 + (1.0 - Self->GetLock()) * 90.0 * Scale;
+        const FVector2D Tips[] = { Point + FVector2D(0.0, -Size), Point + FVector2D(Size, 0.0), Point + FVector2D(0.0, Size), Point + FVector2D(-Size, 0.0) };
+        for (int32 Index = 0; Index < 4; ++Index)
+        {
+            DrawHudLine(Tips[Index], Tips[(Index + 1) % 4], Thickness, 0.35f + 0.65f * Self->GetLock());
+        }
+        if (bLocked)
+        {
+            DrawCentered(TEXT("LOCK"), 21.f, Point.X, Point.Y + Size + 6.f * Scale, Scale, HudRed);
+        }
+    }
+
+    // Where to point the nose for the gun.
+    LineColor = HudGreen;
+    if (Distance < 140000.0)
+    {
+        const FVector Lead = ToView(Self->GetLeadPoint());
+        if (Lead.X > 1.0)
+        {
+            const FVector2D Spot = ToScreen(Lead);
+            DrawHudRing(Spot, 17.f * Scale, 2.f * Scale);
+            DrawHudRing(Spot, 2.f * Scale, 3.f * Scale);
+        }
+    }
+}
+
+void ASkyFlightHUD::DrawBlip(const APawn& Pawn, const FVector& Location, const FVector2D& Center, float Size, float Scale)
+{
+    const FVector2D Offset = FVector2D(Location - Pawn.GetActorLocation()).GetRotated(-Pawn.GetActorRotation().Yaw) / RadarRange;
+    const FVector2D Local = Offset.Size() > 0.94 ? Offset.GetSafeNormal() * 0.94 : Offset;
+    DrawHudRing(Center + FVector2D(Local.Y, -Local.X) * RadarRadius * Scale, Size * 0.5f * Scale, Size * Scale);
+}
+
+void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
+{
+    const USkyCombatantComponent* Self = Pawn.GetCombatant();
+    const USkyCombatantComponent* Enemy = Self->GetTarget();
+    const double Now = GetWorld()->GetTimeSeconds();
+    const float CenterX = Canvas->ClipX * 0.5f;
+    const float Top = Canvas->ClipY * 0.27f;
+
+    if (!Enemy || !Enemy->IsDown())
+    {
+        DestroyedTime = -1.0;
+    }
+    else if (DestroyedTime < 0.0)
+    {
+        DestroyedTime = Now;
+    }
+
+    if (Self->IsDown())
+    {
+        DrawCentered(TEXT("SHOT DOWN"), 54.f, CenterX, Top, Scale, HudRed);
+        return;
+    }
+    const FSkyMissile* Threat = Pawn.GetBattlefield()->FindThreat(Self);
+    if (Threat)
+    {
+        if (FMath::Frac(Now * 4.0) < 0.65)
+        {
+            const double Distance = FVector::Dist(Threat->Location, Pawn.GetActorLocation()) / 100000.0;
+            DrawCentered(FString::Printf(TEXT("MISSILE  %.1f km"), Distance), 40.f, CenterX, Top, Scale, HudRed);
+        }
+    }
+    else if (Enemy && !Enemy->IsDown() && Enemy->GetLock() > 0.4f)
+    {
+        DrawCentered(TEXT("WARNING"), 32.f, CenterX, Top, Scale, HudOrange);
+    }
+    if (DestroyedTime >= 0.0 && Now - DestroyedTime < 3.5)
+    {
+        DrawCentered(TEXT("DESTROYED"), 46.f, CenterX, Top + 52.f * Scale, Scale, HudGreen);
+    }
+}
+
+void ASkyFlightHUD::DrawCentered(const FString& Text, float PixelHeight, float CenterX, float TopY, float Scale, const FLinearColor& Color)
+{
+    const FSlateFontInfo Font(HudFont, PixelHeight * Scale * 0.75f, TEXT("Bold"));
+    const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font).X;
+    DrawTextAt(Text, TEXT("Bold"), PixelHeight, CenterX - Width * 0.5f, TopY, false, Scale, Color);
 }
 
 void ASkyFlightHUD::DrawIceGauge(float Ice, float RightX, float CenterY, float Scale)
@@ -203,8 +413,7 @@ void ASkyFlightHUD::DrawAttitude(const APawn& Pawn, float Scale)
     }
 
     const FVector2D ScreenCenter(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
-    const double HalfFov = FMath::DegreesToRadians(PlayerOwner->PlayerCameraManager->GetFOVAngle() * 0.5);
-    const double Focal = ScreenCenter.X / FMath::Tan(HalfFov);
+    const double Focal = ScreenCenter.X / ASkyFlightPawn::GetTanHalfFov(PlayerOwner);
     const FVector2D NosePoint(Nose.Y / Nose.X, Nose.Z / Nose.X); // Image plane at distance 1, Y up.
     const FVector2D Reticle = ScreenCenter + FVector2D(NosePoint.X, -NosePoint.Y) * Focal;
 
@@ -271,7 +480,7 @@ void ASkyFlightHUD::DrawHudLine(const FVector2D& Start, const FVector2D& End, fl
         DrawShape(Triangles, Color);
     };
     Draw(FLinearColor(0.f, 0.f, 0.f, OutlineOpacity * Opacity), OutlineWidth);
-    Draw(HudGreen.CopyWithNewOpacity(Opacity), 0.f);
+    Draw(LineColor.CopyWithNewOpacity(Opacity), 0.f);
 }
 
 void ASkyFlightHUD::DrawHudRing(const FVector2D& Center, float Radius, float Thickness)
@@ -291,7 +500,7 @@ void ASkyFlightHUD::DrawHudRing(const FVector2D& Center, float Radius, float Thi
         DrawShape(Triangles, Color);
     };
     Draw(FLinearColor(0.f, 0.f, 0.f, OutlineOpacity), OutlineWidth);
-    Draw(HudGreen, 0.f);
+    Draw(LineColor, 0.f);
 }
 
 void ASkyFlightHUD::DrawShape(const TArray<FCanvasUVTri>& Triangles, const FLinearColor& Color)

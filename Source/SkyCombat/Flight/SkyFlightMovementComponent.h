@@ -29,7 +29,7 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "Flight State")
     FRotator CurrentAngularVelocity = FRotator::ZeroRotator;
 
-    /** Ice on the aircraft, 0-1: controls turn sluggish and drag rises. Set by the owning Pawn. */
+    /** Ice on the aircraft, 0-1: controls turn sluggish and drag rises. */
     UPROPERTY(BlueprintReadOnly, Category = "Flight State")
     float Icing = 0.f;
 
@@ -41,8 +41,14 @@ public:
     void SetTurnInput(float Value) { TurnInput = FMath::Clamp(Value, -1.f, 1.f); }
     void SetThrottleInput(float Value) { ThrottleInput = FMath::Clamp(Value, 0.f, 1.f); }
 
+    /** Ice builds up inside clouds and melts outside. Called every frame from the owning Pawn with the cloud's thickness, 0-1. */
+    void UpdateIcing(float CloudDensity, float DeltaTime);
+
     /** How hard the aircraft is turning, -1 (left) to 1 (right). */
     float GetTurnFraction() const;
+
+    /** Engine setting, 0-1, following the input with a short delay. */
+    float GetThrottle() const { return CurrentThrottle; }
 
     /** Airspeed as a fraction of the range from MinSpeed (0) to MaxSpeed (1). */
     float GetSpeedFraction() const;

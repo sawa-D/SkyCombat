@@ -4,15 +4,20 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
+#include "../Combat/SkyPilot.h"
 #include "SkyFlightPawn.generated.h"
 
 class UCameraComponent;
+class APlayerController;
 class UInputAction;
 class UInputMappingContext;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPostProcessComponent;
+class ASkyBattlefield;
 class ASkyCloudscape;
+class USkyCockpitAudio;
+class USkyCombatantComponent;
 class USceneComponent;
 class UStaticMesh;
 class USkyFlightMovementComponent;
@@ -48,7 +53,23 @@ public:
     float RecenterSpeed = 8.f;
 
     /** Ice on the aircraft, 0 (clean) to 1 (fully iced). */
-    float GetIce() const { return Ice; }
+    float GetIce() const;
+
+    const USkyCombatantComponent* GetCombatant() const { return Combatant; }
+    const ASkyBattlefield* GetBattlefield() const { return Battlefield; }
+
+    /**
+     * Half the width of the picture at distance 1. Taken from the real projection, because on screens that are not 16:9
+     * the engine keeps the height and changes the horizontal field of view.
+     */
+    static double GetTanHalfFov(const APlayerController* Player);
+
+    /** State of the fight in one line, for test scripts. */
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    FString GetCombatReport() const;
+
+    /** Fades from 1 to 0 after being hit. */
+    float GetHitFlash() const { return HitFlash; }
 
     /** The level's clouds, or null. */
     const ASkyCloudscape* GetCloudscape() const { return Cloudscape; }
@@ -68,6 +89,12 @@ protected:
     /** Placeholder cockpit (two sticks and a small console), fixed to the aircraft so head motion is visible against it. */
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<USceneComponent> Cockpit;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<USkyCombatantComponent> Combatant;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<USkyCockpitAudio> Audio;
 
     /** Draws the monitor seams and the frost over the outside view. */
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -94,8 +121,13 @@ private:
     /** Updates vibration, field of view and edge darkening from speed and turn load. */
     void UpdateSpeedFeel(float DeltaTime);
 
-    /** Ice builds up inside clouds and melts outside. */
-    void UpdateIcing(float DeltaTime);
+    /** Trigger, missiles, being hit, and starting over after being shot down. */
+    void UpdateCombat(float DeltaTime);
+
+    /** Back to the start with everything restored. */
+    void StartOver();
+
+    void UpdateAudio();
 
     /** Tells the monitor material where the player looks, so that the seams stay fixed to the aircraft. */
     void UpdateMonitors();
@@ -139,14 +171,39 @@ private:
     TObjectPtr<UInputAction> RecenterAction;
 
     UPROPERTY(Transient)
+    TObjectPtr<UInputAction> FireAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> MissileAction;
+
+    /** Held: the view follows the enemy. */
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> TrackAction;
+
+    UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> MonitorMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<ASkyBattlefield> Battlefield;
 
     UPROPERTY(Transient)
     TObjectPtr<ASkyCloudscape> Cloudscape;
 
-    float Ice = 0.f;
     /** Thickness of the cloud around the aircraft, 0-1. */
     float CloudDensity = 0.f;
+
+    FTransform StartTransform;
+    /** Seconds since being shot down; negative while flying. */
+    float DownTime = -1.f;
+    float HitFlash = 0.f;
+    bool bMissileHeld = false;
+    bool bTracking = false;
+    int32 HitsSeen = 0;
+    int32 MissilesSeen = 0;
+    int32 ExplosionsSeen = 0;
+
+    /** Flies the player's aircraft when the console variable sky.Autopilot is on, for testing. */
+    FSkyPilot Autopilot;
 
     /** View direction relative to the aircraft. */
     FRotator LookRotation = FRotator::ZeroRotator;

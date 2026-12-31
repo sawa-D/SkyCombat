@@ -7,6 +7,7 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
@@ -15,8 +16,14 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "../Combat/SkyBattlefield.h"
+#include "../Combat/SkyCockpitAudio.h"
+#include "../Combat/SkyCombatantComponent.h"
+#include "../Combat/SkyEnemyPawn.h"
 #include "../Sky/SkyCloudscape.h"
+#include "HAL/IConsoleManager.h"
 #include "SkyFlightMovementComponent.h"
+#include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -32,6 +39,13 @@ namespace
     constexpr float ShakeFrequency = 14.f;
     constexpr float ShakeDistance = 0.3f;
     constexpr float ShakeAngle = 0.12f;
+    /** Extra vibration, in the same unit, right after a hit. */
+    constexpr float HitShake = 7.f;
+
+    /** Seconds from being shot down until starting over. */
+    constexpr float RestartDelay = 4.f;
+
+    TAutoConsoleVariable<bool> CVarAutopilot(TEXT("sky.Autopilot"), false, TEXT("Lets the computer fly and fight for the player."));
 }
 
 ASkyFlightPawn::ASkyFlightPawn()
@@ -64,6 +78,16 @@ ASkyFlightPawn::ASkyFlightPawn()
     // Movement components tick before their owner by default, which would conflict.
     FlightMovement->bTickBeforeOwner = false;
     FlightMovement->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
+
+    Combatant = CreateDefaultSubobject<USkyCombatantComponent>(TEXT("Combatant"));
+    // Six hits and it is over. A burst counts as one hit.
+    Combatant->MaxHealth = 6.f;
+    Combatant->BulletDamage = 1.f;
+    Combatant->MissileDamage = 2.f;
+    Combatant->BulletHitCooldown = 1.2f;
+
+    Audio = CreateDefaultSubobject<USkyCockpitAudio>(TEXT("Audio"));
+    Audio->SetupAttachment(Collision);
 
     CreateCockpit();
 
@@ -127,6 +151,11 @@ void ASkyFlightPawn::BeginPlay()
         break;
     }
 
+    Battlefield = ASkyBattlefield::Get(GetWorld());
+    StartTransform = GetActorTransform();
+    Autopilot.Skill.PeaceTime = 3.f;
+    Autopilot.Skill.MissileInterval = 5.f;
+
     if (UMaterialInterface* Base = MonitorBase.LoadSynchronous())
     {
         MonitorMaterial = UMaterialInstanceDynamic::Create(Base, this);
@@ -162,22 +191,137 @@ void ASkyFlightPawn::Tick(float DeltaTime)
     FlightMovement->SetTurnInput(GetInputValue(TurnAction));
     FlightMovement->SetThrottleInput(GetInputValue(ThrottleAction));
 
-    UpdateIcing(DeltaTime);
+    CloudDensity = Cloudscape ? Cloudscape->GetCloudDensity(GetActorLocation()) : 0.f;
+    FlightMovement->UpdateIcing(CloudDensity, DeltaTime);
+    UpdateCombat(DeltaTime);
     UpdateLook(DeltaTime);
     UpdateHeadMotion(DeltaTime);
     UpdateSpeedFeel(DeltaTime);
     ApplyCamera();
     UpdateMonitors();
+    UpdateAudio();
 }
 
-void ASkyFlightPawn::UpdateIcing(float DeltaTime)
+float ASkyFlightPawn::GetIce() const
 {
-    const FSkyFlightTuning& Tuning = FlightMovement->Tuning;
-    CloudDensity = Cloudscape ? Cloudscape->GetCloudDensity(GetActorLocation()) : 0.f;
-    // Thin cloud neither builds nor melts much, so brushing past an edge is safe.
-    const float Rate = CloudDensity > 0.f ? CloudDensity / Tuning.IceBuildTime : -1.f / Tuning.IceMeltTime;
-    Ice = FMath::Clamp(Ice + Rate * DeltaTime, 0.f, 1.f);
-    FlightMovement->Icing = Ice;
+    return FlightMovement->Icing;
+}
+
+void ASkyFlightPawn::UpdateCombat(float DeltaTime)
+{
+    HitFlash = FMath::Max(0.f, HitFlash - DeltaTime * 1.6f);
+    if (Combatant->HitsTaken != HitsSeen)
+    {
+        HitsSeen = Combatant->HitsTaken;
+        HitFlash = 1.f;
+        Audio->PlayHit();
+    }
+
+    if (Combatant->IsDown())
+    {
+        // Out of control until starting over.
+        DownTime = FMath::Max(DownTime, 0.f) + DeltaTime;
+        Combatant->bTrigger = false;
+        FlightMovement->SetThrottleInput(0.2f);
+        FlightMovement->SetTurnInput(0.f);
+        FlightMovement->SetPitchInput(-0.25f);
+        FlightMovement->SetRollInput(0.35f);
+        if (DownTime > RestartDelay)
+        {
+            StartOver();
+        }
+        return;
+    }
+
+    const bool bMissile = GetInputValue(MissileAction) > 0.5f;
+    if (CVarAutopilot.GetValueOnGameThread() && Battlefield)
+    {
+        Autopilot.Fly(DeltaTime, *FlightMovement, *Combatant, *Battlefield);
+    }
+    else
+    {
+        Combatant->bTrigger = GetInputValue(FireAction) > 0.5f;
+        if (bMissile && !bMissileHeld)
+        {
+            Combatant->FireMissile();
+        }
+    }
+    bMissileHeld = bMissile;
+}
+
+double ASkyFlightPawn::GetTanHalfFov(const APlayerController* Player)
+{
+    const ULocalPlayer* LocalPlayer = Player ? Player->GetLocalPlayer() : nullptr;
+    FSceneViewProjectionData Projection;
+    if (LocalPlayer && LocalPlayer->ViewportClient && LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, Projection)
+        && Projection.ProjectionMatrix.M[0][0] > 0.0)
+    {
+        return 1.0 / Projection.ProjectionMatrix.M[0][0];
+    }
+    return FMath::Tan(FMath::DegreesToRadians(BaseFieldOfView * 0.5));
+}
+
+FString ASkyFlightPawn::GetCombatReport() const
+{
+    const USkyCombatantComponent* Enemy = Combatant->GetTarget();
+    const ASkyEnemyPawn* EnemyPawn = Enemy ? Cast<ASkyEnemyPawn>(Enemy->GetOwner()) : nullptr;
+    if (!EnemyPawn)
+    {
+        return TEXT("no enemy");
+    }
+    auto Side = [](const USkyCombatantComponent& One, const FSkyPilot& Pilot, float Ice)
+    {
+        const FVector To = One.GetTarget() ? One.GetTarget()->GetLocation() - One.GetLocation() : FVector::ForwardVector;
+        const double Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(To.GetSafeNormal() | One.GetNose(), -1.0, 1.0)));
+        return FString::Printf(TEXT("hp=%.0f%% state=%d sees=%d hidden=%d lock=%.1f off=%.0f ice=%.1f v=%.0f"), One.GetHealthFraction() * 100.f, int32(Pilot.GetState()),
+            One.SeesTarget(), One.IsHidden(), One.GetLock(), Off, Ice, One.GetVelocity().Size() / 100.0);
+    };
+    const USkyFlightMovementComponent* EnemyMovement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
+    return FString::Printf(TEXT("kills=%d | ME %s | FOE %s"), EnemyPawn->TimesDowned, *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing));
+}
+
+void ASkyFlightPawn::StartOver()
+{
+    DownTime = -1.f;
+    HitFlash = 0.f;
+    if (Battlefield)
+    {
+        Battlefield->ClearShots();
+    }
+    SetActorTransform(StartTransform, false, nullptr, ETeleportType::ResetPhysics);
+    FlightMovement->ForwardSpeed = FlightMovement->Tuning.MinSpeed;
+    FlightMovement->CurrentAngularVelocity = FRotator::ZeroRotator;
+    FlightMovement->SetRollInput(0.f);
+    FlightMovement->Icing = 0.f;
+    Combatant->Restore();
+    Autopilot.Reset();
+}
+
+void ASkyFlightPawn::UpdateAudio()
+{
+    Audio->Speed = FlightMovement->GetSpeedFraction();
+    Audio->Throttle = FlightMovement->GetThrottle();
+    Audio->TurnLoad = FlightMovement->GetTurnLoad();
+    Audio->Cloud = CloudDensity;
+    Audio->Lock = Combatant->GetLock();
+    Audio->bGun = Combatant->IsFiring();
+    if (Combatant->MissilesFired != MissilesSeen)
+    {
+        MissilesSeen = Combatant->MissilesFired;
+        Audio->PlayLaunch();
+    }
+    if (Battlefield)
+    {
+        const USkyCombatantComponent* Enemy = Combatant->GetTarget();
+        const bool bLockedOn = Enemy && Enemy->GetLock() > 0.4f && !Combatant->IsDown();
+        Audio->Warning = Battlefield->FindThreat(Combatant) ? 2 : bLockedOn ? 1 : 0;
+        if (Battlefield->Explosions != ExplosionsSeen)
+        {
+            ExplosionsSeen = Battlefield->Explosions;
+            const double Distance = FVector::Dist(Battlefield->LastExplosion, GetActorLocation());
+            Audio->PlayBoom(FMath::Clamp(1.2f - Distance / 250000.0, 0.1, 1.0));
+        }
+    }
 }
 
 void ASkyFlightPawn::UpdateMonitors()
@@ -190,8 +334,8 @@ void ASkyFlightPawn::UpdateMonitors()
     MonitorMaterial->SetVectorParameterValue(TEXT("Forward"), FLinearColor(FVector(View.GetForwardVector())));
     MonitorMaterial->SetVectorParameterValue(TEXT("Right"), FLinearColor(FVector(View.GetRightVector())));
     MonitorMaterial->SetVectorParameterValue(TEXT("Up"), FLinearColor(FVector(View.GetUpVector())));
-    MonitorMaterial->SetScalarParameterValue(TEXT("TanHalfFov"), FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)));
-    MonitorMaterial->SetScalarParameterValue(TEXT("Ice"), Ice);
+    MonitorMaterial->SetScalarParameterValue(TEXT("TanHalfFov"), GetTanHalfFov(Cast<APlayerController>(Controller)));
+    MonitorMaterial->SetScalarParameterValue(TEXT("Ice"), FlightMovement->Icing);
 }
 
 void ASkyFlightPawn::UpdateLook(float DeltaTime)
@@ -199,6 +343,21 @@ void ASkyFlightPawn::UpdateLook(float DeltaTime)
     // Stick values are a rate; mouse values are already a per-frame distance.
     const float YawDelta = GetInputValue(StickLookYawAction) * StickLookRate * DeltaTime + GetInputValue(MouseLookYawAction) * MouseLookSensitivity;
     const float PitchDelta = GetInputValue(StickLookPitchAction) * StickLookRate * DeltaTime + GetInputValue(MouseLookPitchAction) * MouseLookSensitivity;
+
+    const USkyCombatantComponent* Enemy = Combatant->GetTarget();
+    if (GetInputValue(TrackAction) > 0.5f && Enemy && !Enemy->IsDown() && !Enemy->IsHidden())
+    {
+        bTracking = true;
+        const FRotator Wanted = GetActorTransform().InverseTransformVectorNoScale(Enemy->GetLocation() - Camera->GetComponentLocation()).Rotation();
+        LookRotation.Yaw = FMath::FInterpTo(LookRotation.Yaw, FMath::Clamp(Wanted.Yaw, -MaxLookYaw, MaxLookYaw), DeltaTime, RecenterSpeed);
+        LookRotation.Pitch = FMath::FInterpTo(LookRotation.Pitch, FMath::Clamp(Wanted.Pitch, -89.0, 89.0), DeltaTime, RecenterSpeed);
+        return;
+    }
+    if (bTracking)
+    {
+        bTracking = false;
+        bRecentering = true;
+    }
 
     if (GetInputValue(RecenterAction) > 0.f)
     {
@@ -251,7 +410,8 @@ void ASkyFlightPawn::UpdateSpeedFeel(float DeltaTime)
     Camera->SetFieldOfView(BaseFieldOfView + Speed * Tuning.SpeedFovIncrease);
 
     // Squared so that it is calm at cruise and only builds up near the limits.
-    const float Shake = FMath::Min(0.4f * Speed * Speed + 0.6f * Load * Load + Tuning.CloudShake * CloudDensity, 1.f) * Tuning.ShakeStrength;
+    const float Shake = FMath::Min(0.4f * Speed * Speed + 0.6f * Load * Load + Tuning.CloudShake * CloudDensity + (Combatant->IsFiring() ? 0.25f : 0.f), 1.f) * Tuning.ShakeStrength
+        + HitShake * HitFlash * HitFlash * Tuning.ShakeStrength;
     ShakeTime += DeltaTime * ShakeFrequency;
     auto Noise = [this](float Channel)
     {
@@ -342,6 +502,17 @@ void ASkyFlightPawn::EnsureInputCreated()
     Map(RecenterAction, EKeys::Gamepad_RightThumbstick);
     Map(RecenterAction, EKeys::MiddleMouseButton);
     Map(RecenterAction, EKeys::C);
+
+    FireAction = MakeAction(TEXT("Fire"));
+    Map(FireAction, EKeys::Gamepad_FaceButton_Bottom);
+    Map(FireAction, EKeys::LeftMouseButton);
+    Map(FireAction, EKeys::SpaceBar);
+    MissileAction = MakeAction(TEXT("Missile"));
+    Map(MissileAction, EKeys::Gamepad_FaceButton_Right);
+    Map(MissileAction, EKeys::RightMouseButton);
+    TrackAction = MakeAction(TEXT("Track"));
+    Map(TrackAction, EKeys::Gamepad_FaceButton_Top);
+    Map(TrackAction, EKeys::F);
 }
 
 void ASkyFlightPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -351,7 +522,8 @@ void ASkyFlightPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 
     UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
     for (const UInputAction* Action : { PitchAction.Get(), RollAction.Get(), YawAction.Get(), TurnAction.Get(), ThrottleAction.Get(),
-        StickLookYawAction.Get(), StickLookPitchAction.Get(), MouseLookYawAction.Get(), MouseLookPitchAction.Get(), RecenterAction.Get() })
+        StickLookYawAction.Get(), StickLookPitchAction.Get(), MouseLookYawAction.Get(), MouseLookPitchAction.Get(), RecenterAction.Get(),
+        FireAction.Get(), MissileAction.Get(), TrackAction.Get() })
     {
         Input->BindActionValue(Action);
     }

@@ -1,0 +1,151 @@
+// Everything in the air that is not an aircraft: bullets, missiles, smoke and explosions. Also answers what clouds hide.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "SkyBattlefield.generated.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogSkyCombat, Log, All);
+
+class ASkyCloudscape;
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UStaticMesh;
+class USkyCombatantComponent;
+
+/** One puff of smoke or one glowing spark. */
+struct FSkyParticle
+{
+    FVector Location = FVector::ZeroVector;
+    FVector Velocity = FVector::ZeroVector;
+    float StartSize = 0.f;
+    float EndSize = 0.f;
+    float Age = 0.f;
+    /** 0 means the slot is free. */
+    float Life = 0.f;
+    /** Smoke: opacity, brightness, unused. Glow: emitted colour. */
+    FVector3f Look = FVector3f::ZeroVector;
+    /** Direction and length (cm) of the stretch of trail this covers; zero for a round puff. */
+    FVector Stretch = FVector::ZeroVector;
+};
+
+/** A fixed number of particles drawn as instances of one mesh; the oldest is reused when full. */
+struct FSkyParticlePool
+{
+    TArray<FSkyParticle> Items;
+    TArray<FTransform> Transforms;
+    TArray<float> Looks;
+    int32 Next = 0;
+
+    void Init(UInstancedStaticMeshComponent* InMesh, int32 Count);
+    void Add(const FSkyParticle& Particle);
+    void Update(float DeltaTime, bool bFadeOpacity);
+    void Clear();
+
+private:
+    UInstancedStaticMeshComponent* Mesh = nullptr;
+};
+
+struct FSkyBullet
+{
+    TWeakObjectPtr<USkyCombatantComponent> Shooter;
+    FVector Location;
+    FVector Velocity;
+    float Life;
+    bool bFriendly;
+};
+
+struct FSkyMissile
+{
+    TWeakObjectPtr<USkyCombatantComponent> Shooter;
+    /** Null once it has lost its target; it then flies straight on. */
+    TWeakObjectPtr<USkyCombatantComponent> Target;
+    FVector Location;
+    FVector Direction;
+    double Speed;
+    float Life;
+    /** Seconds the target has been hidden by cloud. */
+    float BlindTime = 0.f;
+    float SightTimer = 0.f;
+    /** Where its smoke trail ends so far. */
+    FVector TrailEnd = FVector::ZeroVector;
+};
+
+UCLASS()
+class SKYCOMBAT_API ASkyBattlefield : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ASkyBattlefield();
+
+    /** The world's battlefield, created on first use. Null outside of play. */
+    static ASkyBattlefield* Get(UWorld* World);
+
+    /** Bullet speed (cm/s), added to the shooter's own. */
+    static constexpr double BulletSpeed = 120000.0;
+
+    /** Missile top speed (cm/s). Faster than any aircraft, but it turns wider. */
+    UPROPERTY(EditAnywhere, Category = "Missile")
+    double MissileSpeed = 62000.0;
+
+    UPROPERTY(EditAnywhere, Category = "Missile")
+    float MissileTurnRate = 19.f;
+
+    UPROPERTY(EditAnywhere, Category = "Missile")
+    float MissileLife = 9.f;
+
+    void Register(USkyCombatantComponent* Combatant);
+    void Unregister(USkyCombatantComponent* Combatant);
+
+    float GetCloudDensity(const FVector& Location) const;
+    /** False when there is enough cloud between two points to hide one from the other. */
+    bool IsClearBetween(const FVector& From, const FVector& To) const;
+
+    void FireBullet(USkyCombatantComponent* Shooter, const FVector& Location, const FVector& Velocity);
+    void FireMissile(USkyCombatantComponent* Shooter, USkyCombatantComponent* Target, const FVector& Location, const FVector& Direction, double Speed);
+
+    /** The nearest missile still following this aircraft, or null. */
+    const FSkyMissile* FindThreat(const USkyCombatantComponent* Combatant) const;
+    const TArray<FSkyMissile>& GetMissiles() const { return Missiles; }
+
+    void Explode(const FVector& Location, const FVector& Velocity, float Size);
+    void AddSmoke(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, float Opacity, float Brightness);
+    /** A piece of a trail: the pieces overlap into one streak. */
+    void AddTrail(const FVector& From, const FVector& To, float StartSize, float EndSize, float Life, float Opacity, float Brightness);
+    void AddGlow(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, const FVector3f& Color);
+
+    /** Removes all bullets and missiles. */
+    void ClearShots();
+
+    FVector LastExplosion = FVector::ZeroVector;
+    int32 Explosions = 0;
+
+    virtual void Tick(float DeltaTime) override;
+
+protected:
+    virtual void BeginPlay() override;
+
+private:
+    void UpdateBullets(float DeltaTime);
+    void UpdateMissiles(float DeltaTime);
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> SmokeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> GlowMesh;
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> TracerMesh;
+
+    UPROPERTY(Transient)
+    TObjectPtr<ASkyCloudscape> Cloudscape;
+
+    FSkyParticlePool Smoke;
+    FSkyParticlePool Glow;
+    TArray<FSkyBullet> Bullets;
+    TArray<FSkyMissile> Missiles;
+    TArray<TWeakObjectPtr<USkyCombatantComponent>> Combatants;
+};
