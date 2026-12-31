@@ -38,10 +38,6 @@ public:
     virtual void NotifyControllerChanged() override;
     virtual UPawnMovementComponent* GetMovementComponent() const override;
 
-    /** Free-look speed with the right stick (deg/s). */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look", meta = (ClampMin = "0"))
-    float StickLookRate = 150.f;
-
     /** Free-look sensitivity with the mouse. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look", meta = (ClampMin = "0"))
     float MouseLookSensitivity = 1.f;
@@ -192,10 +188,7 @@ private:
     TObjectPtr<UInputAction> ThrottleAction;
 
     UPROPERTY(Transient)
-    TObjectPtr<UInputAction> StickLookYawAction;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UInputAction> StickLookPitchAction;
+    TObjectPtr<UInputAction> BrakeAction;
 
     UPROPERTY(Transient)
     TObjectPtr<UInputAction> MouseLookYawAction;

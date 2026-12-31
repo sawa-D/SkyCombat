@@ -40,6 +40,8 @@ public:
     /** Assisted turn: banks into the turn by itself and levels the wings on release. Using roll input switches the assist off. */
     void SetTurnInput(float Value) { TurnInput = FMath::Clamp(Value, -1.f, 1.f); }
     void SetThrottleInput(float Value) { ThrottleInput = FMath::Clamp(Value, 0.f, 1.f); }
+    /** Air brake, 0..1. Wins over the throttle. */
+    void SetBrakeInput(float Value) { BrakeInput = FMath::Clamp(Value, 0.f, 1.f); }
 
     float GetPitchInput() const { return PitchInput; }
     /** Rolling or turning to the side, whichever is used. */
@@ -54,6 +56,9 @@ public:
     /** Engine setting, 0-1, following the input with a short delay. */
     float GetThrottle() const { return CurrentThrottle; }
 
+    /** Air brake, 0-1, following the input with a short delay. */
+    float GetBrake() const { return CurrentBrake; }
+
     /** Airspeed as a fraction of the range from MinSpeed (0) to MaxSpeed (1). */
     float GetSpeedFraction() const;
 
@@ -67,8 +72,10 @@ private:
     float RollInput = 0.f;
     float YawInput = 0.f;
     float ThrottleInput = 0.f;
+    float BrakeInput = 0.f;
     float TurnInput = 0.f;
     float CurrentThrottle = 0.f;
+    float CurrentBrake = 0.f;
 
     /** On after turn input, off after roll input, so manual rolls are left alone. */
     bool bTurnAssist = true;

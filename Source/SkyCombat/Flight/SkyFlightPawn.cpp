@@ -128,9 +128,9 @@ void ASkyFlightPawn::UpdateSticks(float DeltaTime)
 {
     const FVector2D Wanted(FlightMovement->GetPitchInput(), FlightMovement->GetSideInput());
     StickPosition = FMath::Vector2DInterpTo(StickPosition, Wanted, DeltaTime, 12.f);
-    // Both lean inward at rest. Pulling back climbs; the throttle goes forward for more.
+    // Both lean inward at rest. Pulling back climbs; the throttle goes forward for more, and back to brake.
     constexpr float Lean = 13.f;
-    Sticks[0]->SetRelativeRotation(FRotator(8.f - 24.f * FlightMovement->GetThrottle(), 0.f, Lean));
+    Sticks[0]->SetRelativeRotation(FRotator(8.f - 24.f * FlightMovement->GetThrottle() + 10.f * FlightMovement->GetBrake(), 0.f, Lean));
     Sticks[1]->SetRelativeRotation(FRotator(StickPosition.X * 13.f, 0.f, -Lean + StickPosition.Y * 13.f));
 }
 
@@ -146,6 +146,7 @@ void ASkyFlightPawn::BeginPlay()
 
     Battlefield = ASkyBattlefield::Get(GetWorld());
     StartTransform = GetActorTransform();
+    FlightMovement->ForwardSpeed = FlightMovement->Tuning.StartSpeed;
     Combatant->OnHit.AddUObject(this, &ASkyFlightPawn::OnHit);
     Autopilot.Skill.PeaceTime = 3.f;
     Autopilot.Skill.MissileInterval = 5.f;
@@ -181,6 +182,7 @@ void ASkyFlightPawn::Tick(float DeltaTime)
     FlightMovement->SetYawInput(GetInputValue(YawAction));
     FlightMovement->SetTurnInput(GetInputValue(TurnAction));
     FlightMovement->SetThrottleInput(GetInputValue(ThrottleAction));
+    FlightMovement->SetBrakeInput(GetInputValue(BrakeAction));
 
     CloudDensity = Cloudscape ? Cloudscape->GetCloudDensity(GetActorLocation()) : 0.f;
     FlightMovement->UpdateIcing(CloudDensity, DeltaTime);
@@ -244,6 +246,7 @@ void ASkyFlightPawn::UpdateCombat(float DeltaTime)
         DownTime = FMath::Max(DownTime, 0.f) + DeltaTime;
         Combatant->bTrigger = false;
         FlightMovement->SetThrottleInput(0.2f);
+        FlightMovement->SetBrakeInput(0.f);
         FlightMovement->SetTurnInput(0.f);
         FlightMovement->SetPitchInput(-0.25f);
         FlightMovement->SetRollInput(0.35f);
@@ -310,7 +313,7 @@ void ASkyFlightPawn::StartOver()
         Battlefield->ClearShots();
     }
     SetActorTransform(StartTransform, false, nullptr, ETeleportType::ResetPhysics);
-    FlightMovement->ForwardSpeed = FlightMovement->Tuning.MinSpeed;
+    FlightMovement->ForwardSpeed = FlightMovement->Tuning.StartSpeed;
     FlightMovement->CurrentAngularVelocity = FRotator::ZeroRotator;
     FlightMovement->SetRollInput(0.f);
     FlightMovement->Icing = 0.f;
@@ -372,9 +375,9 @@ void ASkyFlightPawn::UpdateMonitors()
 
 void ASkyFlightPawn::UpdateLook(float DeltaTime)
 {
-    // Stick values are a rate; mouse values are already a per-frame distance.
-    const float YawDelta = GetInputValue(StickLookYawAction) * StickLookRate * DeltaTime + GetInputValue(MouseLookYawAction) * MouseLookSensitivity;
-    const float PitchDelta = GetInputValue(StickLookPitchAction) * StickLookRate * DeltaTime + GetInputValue(MouseLookPitchAction) * MouseLookSensitivity;
+    // Mouse values are already a per-frame distance.
+    const float YawDelta = GetInputValue(MouseLookYawAction) * MouseLookSensitivity;
+    const float PitchDelta = GetInputValue(MouseLookPitchAction) * MouseLookSensitivity;
 
     const USkyCombatantComponent* Enemy = Combatant->GetTarget();
     if (GetInputValue(TrackAction) > 0.5f && KnowsEnemyLocation())
@@ -497,14 +500,13 @@ void ASkyFlightPawn::EnsureInputCreated()
         }
     };
 
-    // The gamepad works like a real stick (pull back to climb); the keyboard points the nose where you press.
+    // The left stick does the same as WASD: the nose goes where you push.
     PitchAction = MakeAction(TEXT("Pitch"));
-    Map(PitchAction, EKeys::Gamepad_LeftY, true);
+    Map(PitchAction, EKeys::Gamepad_LeftY);
     Map(PitchAction, EKeys::W);
     Map(PitchAction, EKeys::S, true);
 
     RollAction = MakeAction(TEXT("Roll"));
-    Map(RollAction, EKeys::Gamepad_LeftX);
     Map(RollAction, EKeys::E);
     Map(RollAction, EKeys::Q, true);
 
@@ -513,17 +515,16 @@ void ASkyFlightPawn::EnsureInputCreated()
     Map(YawAction, EKeys::Gamepad_LeftShoulder, true);
 
     TurnAction = MakeAction(TEXT("Turn"));
+    Map(TurnAction, EKeys::Gamepad_LeftX);
     Map(TurnAction, EKeys::D);
     Map(TurnAction, EKeys::A, true);
 
     ThrottleAction = MakeAction(TEXT("Throttle"));
     Map(ThrottleAction, EKeys::Gamepad_RightTriggerAxis);
     Map(ThrottleAction, EKeys::LeftShift);
-
-    StickLookYawAction = MakeAction(TEXT("StickLookYaw"));
-    Map(StickLookYawAction, EKeys::Gamepad_RightX);
-    StickLookPitchAction = MakeAction(TEXT("StickLookPitch"));
-    Map(StickLookPitchAction, EKeys::Gamepad_RightY);
+    BrakeAction = MakeAction(TEXT("Brake"));
+    Map(BrakeAction, EKeys::Gamepad_LeftTriggerAxis);
+    Map(BrakeAction, EKeys::X);
 
     MouseLookYawAction = MakeAction(TEXT("MouseLookYaw"));
     Map(MouseLookYawAction, EKeys::MouseX);
@@ -553,8 +554,8 @@ void ASkyFlightPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
     EnsureInputCreated();
 
     UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
-    for (const UInputAction* Action : { PitchAction.Get(), RollAction.Get(), YawAction.Get(), TurnAction.Get(), ThrottleAction.Get(),
-        StickLookYawAction.Get(), StickLookPitchAction.Get(), MouseLookYawAction.Get(), MouseLookPitchAction.Get(), RecenterAction.Get(),
+    for (const UInputAction* Action : { PitchAction.Get(), RollAction.Get(), YawAction.Get(), TurnAction.Get(), ThrottleAction.Get(), BrakeAction.Get(),
+        MouseLookYawAction.Get(), MouseLookPitchAction.Get(), RecenterAction.Get(),
         FireAction.Get(), MissileAction.Get(), TrackAction.Get() })
     {
         Input->BindActionValue(Action);

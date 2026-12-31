@@ -22,9 +22,13 @@ struct FSkyFlightTuning
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "10"))
     float ThrottleResponse = 2.f;
 
-    /** Speed floor (cm/s): arcade-style, never flies slower than this. */
+    /** Speed floor (cm/s). 0 = can come to a stop in the air. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "10000"))
-    float MinSpeed = 6000.f;
+    float MinSpeed = 0.f;
+
+    /** Speed (cm/s) when starting, and when starting over. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "36000"))
+    float StartSpeed = 6000.f;
 
     /** Top speed (cm/s). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "60000"))
@@ -33,6 +37,14 @@ struct FSkyFlightTuning
     /** Drag strength: DragForce = Drag * Speed^2. Level top speed is about sqrt(EnginePower / Drag). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "0.0002"))
     float Drag = 0.0000111f;
+
+    /** Share of the drag left with the engine at idle, so that letting go of the throttle only slows down gently. 1 = all of it. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+    float CoastDrag = 0.3f;
+
+    /** Air brake: deceleration (cm/s^2) when fully applied. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "20000"))
+    float BrakePower = 8000.f;
 
     /** How much gravity affects forward speed (0 = ignored/easy, 1 = realistic-ish). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))

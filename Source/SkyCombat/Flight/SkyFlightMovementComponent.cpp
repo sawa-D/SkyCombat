@@ -18,15 +18,18 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
 
     const float PreviousSpeed = ForwardSpeed;
 
-    // Speed: thrust, plus gravity along the nose (climbing slows, diving accelerates).
-    CurrentThrottle = FMath::FInterpTo(CurrentThrottle, ThrottleInput, DeltaTime, Tuning.ThrottleResponse);
+    // Speed: thrust or brake, plus gravity along the nose (climbing slows, diving accelerates).
+    CurrentThrottle = FMath::FInterpTo(CurrentThrottle, ThrottleInput * (1.f - BrakeInput), DeltaTime, Tuning.ThrottleResponse);
+    CurrentBrake = FMath::FInterpTo(CurrentBrake, BrakeInput, DeltaTime, Tuning.ThrottleResponse * 2.f);
     const float Thrust = CurrentThrottle * Tuning.EnginePower;
     const float GravityAlongNose = GetGravityZ() * Forward.Z * Tuning.GravityInfluence;
-    ForwardSpeed += (Thrust + GravityAlongNose) * DeltaTime;
+    ForwardSpeed += (Thrust + GravityAlongNose - CurrentBrake * Tuning.BrakePower) * DeltaTime;
 
     // Quadratic drag, integrated implicitly so it stays stable at low frame rates.
-    const float Drag = Tuning.Drag * (1.f + Icing * Tuning.IceDrag);
-    ForwardSpeed /= 1.f + Drag * FMath::Abs(ForwardSpeed) * DeltaTime;
+    // Less of it with the engine at idle; all of it at full throttle, which leaves the top speed as it is.
+    const float Drag = Tuning.Drag * FMath::Lerp(Tuning.CoastDrag, 1.f, CurrentThrottle) * (1.f + Icing * Tuning.IceDrag);
+    ForwardSpeed = FMath::Max(ForwardSpeed, 0.f);
+    ForwardSpeed /= 1.f + Drag * ForwardSpeed * DeltaTime;
     ForwardSpeed = FMath::Clamp(ForwardSpeed, Tuning.MinSpeed, FMath::Max(Tuning.MinSpeed, Tuning.MaxSpeed));
     ForwardAcceleration = (ForwardSpeed - PreviousSpeed) / DeltaTime;
 

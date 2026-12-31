@@ -53,6 +53,8 @@ ASkyEnemyPawn::ASkyEnemyPawn()
     // A little slower and wider in turns than the player, so that it can be chased down.
     FSkyFlightTuning& Tuning = FlightMovement->Tuning;
     Tuning.MinSpeed = 9000.f;
+    // The pilot slows down by easing the throttle; it has no brake.
+    Tuning.CoastDrag = 1.f;
     Tuning.MaxSpeed = NormalMaxSpeed;
     Tuning.EnginePower = NormalEnginePower;
     Tuning.AssistedTurnRate = 36.f;
