@@ -21,6 +21,7 @@ class USkyCockpitAudio;
 class USkyCombatantComponent;
 class USceneComponent;
 class UStaticMesh;
+class UStaticMeshComponent;
 class USkyFlightMovementComponent;
 class USphereComponent;
 
@@ -99,7 +100,7 @@ protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<USkyFlightMovementComponent> FlightMovement;
 
-    /** Placeholder cockpit (two sticks and a small console), fixed to the aircraft so head motion is visible against it. */
+    /** Two sticks and a small console, fixed to the aircraft so head motion is visible against it. */
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<USceneComponent> Cockpit;
 
@@ -117,11 +118,33 @@ protected:
     UPROPERTY(EditAnywhere, Category = "Components")
     TSoftObjectPtr<UMaterialInterface> MonitorBase;
 
+    /** Made by Tools/blender/build_models.py and Tools/import_models.py. */
+    UPROPERTY(EditAnywhere, Category = "Components")
+    TSoftObjectPtr<UStaticMesh> StickModel;
+
+    UPROPERTY(EditAnywhere, Category = "Components")
+    TSoftObjectPtr<UStaticMesh> StickBaseModel;
+
+    UPROPERTY(EditAnywhere, Category = "Components")
+    TSoftObjectPtr<UStaticMesh> ConsoleModel;
+
+    /** Throttle on the left, stick on the right. */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TArray<TObjectPtr<UStaticMeshComponent>> Sticks;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TArray<TObjectPtr<UStaticMeshComponent>> StickBases;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UStaticMeshComponent> Console;
+
 private:
-    /** Builds the placeholder cockpit from engine basic shapes. Constructor only. */
+    /** Constructor only; the models are loaded in BeginPlay. */
     void CreateCockpit();
-    void CreateStick(const FString& Name, float Side, UStaticMesh* Cube, UStaticMesh* Cylinder, UStaticMesh* Sphere);
-    void CreateCockpitPart(const FString& Name, USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& SizeCm);
+    UStaticMeshComponent* CreateCockpitPart(const TCHAR* Name, const FVector& Location, bool bMirrored);
+
+    /** Moves the sticks with the controls. */
+    void UpdateSticks(float DeltaTime);
 
     /** Creates the input actions and key mappings once. All key assignments live here. */
     void EnsureInputCreated();
@@ -210,6 +233,9 @@ private:
     FSkyCockpitDamage CockpitDamage;
     /** Where the last hit came from, in the aircraft's axes. */
     FVector HitDirection = FVector::ForwardVector;
+
+    /** Position of the right stick, -1 to 1: X forward and back, Y to the side. */
+    FVector2D StickPosition = FVector2D::ZeroVector;
 
     FTransform StartTransform;
     /** Seconds since being shot down; negative while flying. */

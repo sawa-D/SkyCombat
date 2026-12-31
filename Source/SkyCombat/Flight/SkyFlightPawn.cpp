@@ -24,7 +24,6 @@
 #include "HAL/IConsoleManager.h"
 #include "SkyFlightMovementComponent.h"
 #include "SceneView.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -51,6 +50,9 @@ namespace
 ASkyFlightPawn::ASkyFlightPawn()
     // Loaded when play starts: loading it here would lock the asset, and rebuilding it would crash the editor.
     : MonitorBase(FSoftObjectPath(TEXT("/Game/Cockpit/M_Monitors.M_Monitors")))
+    , StickModel(FSoftObjectPath(TEXT("/Game/Models/SM_Stick.SM_Stick")))
+    , StickBaseModel(FSoftObjectPath(TEXT("/Game/Models/SM_StickBase.SM_StickBase")))
+    , ConsoleModel(FSoftObjectPath(TEXT("/Game/Models/SM_Console.SM_Console")))
 {
     PrimaryActorTick.bCanEverTick = true;
 
@@ -97,48 +99,39 @@ ASkyFlightPawn::ASkyFlightPawn()
 
 void ASkyFlightPawn::CreateCockpit()
 {
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-
     Cockpit = CreateDefaultSubobject<USceneComponent>(TEXT("Cockpit"));
     Cockpit->SetupAttachment(Collision);
 
     // Positions are relative to the resting eye point and match docs/skycombat-concept.png at 100 deg FOV, 16:9.
-    CreateCockpitPart(TEXT("Console"), Cockpit, Cube.Object, FVector(50.f, 0.f, -41.f), FVector(20.f, 24.f, 4.f));
-    CreateStick(TEXT("LeftStick"), -1.f, Cube.Object, Cylinder.Object, Sphere.Object);
-    CreateStick(TEXT("RightStick"), 1.f, Cube.Object, Cylinder.Object, Sphere.Object);
+    Console = CreateCockpitPart(TEXT("Console"), FVector(50.f, 0.f, -41.f), false);
+    for (const float Side : { -1.f, 1.f })
+    {
+        const FVector Foot(60.f, Side * 57.7f, -42.f);
+        StickBases.Add(CreateCockpitPart(Side < 0.f ? TEXT("LeftStickBase") : TEXT("RightStickBase"), Foot, Side < 0.f));
+        Sticks.Add(CreateCockpitPart(Side < 0.f ? TEXT("LeftStick") : TEXT("RightStick"), Foot, Side < 0.f));
+    }
 }
 
-void ASkyFlightPawn::CreateStick(const FString& Name, float Side, UStaticMesh* Cube, UStaticMesh* Cylinder, UStaticMesh* Sphere)
+UStaticMeshComponent* ASkyFlightPawn::CreateCockpitPart(const TCHAR* Name, const FVector& Location, bool bMirrored)
 {
-    CreateCockpitPart(Name + TEXT("Base"), Cockpit, Cube, FVector(58.f, Side * 57.7f, -42.f), FVector(12.f, 9.f, 4.f));
-
-    // Pivot at the foot of the stick; the top leans inward.
-    USceneComponent* Pivot = CreateDefaultSubobject<USceneComponent>(FName(*Name));
-    Pivot->SetupAttachment(Cockpit);
-    Pivot->SetRelativeLocationAndRotation(FVector(60.f, Side * 57.7f, -42.f), FRotator(0.f, 0.f, -Side * 13.f));
-
-    CreateCockpitPart(Name + TEXT("Shaft"), Pivot, Cylinder, FVector(0.f, 0.f, 4.f), FVector(2.8f, 2.8f, 8.f));
-    CreateCockpitPart(Name + TEXT("Grip"), Pivot, Cylinder, FVector(0.f, 0.f, 8.f), FVector(4.6f, 4.6f, 4.f));
-    CreateCockpitPart(Name + TEXT("GripBottom"), Pivot, Sphere, FVector(0.f, 0.f, 6.f), FVector(4.6f));
-    CreateCockpitPart(Name + TEXT("GripTop"), Pivot, Sphere, FVector(0.f, 0.f, 10.f), FVector(4.6f));
-}
-
-void ASkyFlightPawn::CreateCockpitPart(const FString& Name, USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Location, const FVector& SizeCm)
-{
-    // The shapes' own material is a fixed checkerboard; this one has a Color parameter, set in BeginPlay.
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-
-    UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(*Name));
-    Part->SetupAttachment(Parent);
-    Part->SetStaticMesh(Mesh);
-    Part->SetMaterial(0, Material.Object);
+    UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+    Part->SetupAttachment(Cockpit);
     Part->SetRelativeLocation(Location);
-    Part->SetRelativeScale3D(SizeCm / 100.f); // Basic shapes are 100 cm across.
+    Part->SetRelativeScale3D(FVector(1.f, bMirrored ? -1.f : 1.f, 1.f));
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetCastShadow(false);
     Part->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+    return Part;
+}
+
+void ASkyFlightPawn::UpdateSticks(float DeltaTime)
+{
+    const FVector2D Wanted(FlightMovement->GetPitchInput(), FlightMovement->GetSideInput());
+    StickPosition = FMath::Vector2DInterpTo(StickPosition, Wanted, DeltaTime, 12.f);
+    // Both lean inward at rest. Pulling back climbs; the throttle goes forward for more.
+    constexpr float Lean = 13.f;
+    Sticks[0]->SetRelativeRotation(FRotator(8.f - 24.f * FlightMovement->GetThrottle(), 0.f, Lean));
+    Sticks[1]->SetRelativeRotation(FRotator(StickPosition.X * 13.f, 0.f, -Lean + StickPosition.Y * 13.f));
 }
 
 void ASkyFlightPawn::BeginPlay()
@@ -163,17 +156,14 @@ void ASkyFlightPawn::BeginPlay()
         Monitors->Settings.AddBlendable(MonitorMaterial, 1.f);
     }
 
-    TArray<USceneComponent*> Parts;
-    Cockpit->GetChildrenComponents(true, Parts);
-    for (USceneComponent* Part : Parts)
+    Console->SetStaticMesh(ConsoleModel.LoadSynchronous());
+    for (UStaticMeshComponent* Stick : Sticks)
     {
-        if (UStaticMeshComponent* PartMesh = Cast<UStaticMeshComponent>(Part))
-        {
-            if (UMaterialInstanceDynamic* Material = PartMesh->CreateDynamicMaterialInstance(0))
-            {
-                Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.022f, 0.028f));
-            }
-        }
+        Stick->SetStaticMesh(StickModel.LoadSynchronous());
+    }
+    for (UStaticMeshComponent* Base : StickBases)
+    {
+        Base->SetStaticMesh(StickBaseModel.LoadSynchronous());
     }
 }
 
@@ -199,6 +189,7 @@ void ASkyFlightPawn::Tick(float DeltaTime)
     UpdateHeadMotion(DeltaTime);
     UpdateSpeedFeel(DeltaTime);
     ApplyCamera();
+    UpdateSticks(DeltaTime);
     UpdateMonitors();
     UpdateAudio();
 }

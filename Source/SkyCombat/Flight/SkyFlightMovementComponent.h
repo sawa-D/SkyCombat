@@ -41,6 +41,10 @@ public:
     void SetTurnInput(float Value) { TurnInput = FMath::Clamp(Value, -1.f, 1.f); }
     void SetThrottleInput(float Value) { ThrottleInput = FMath::Clamp(Value, 0.f, 1.f); }
 
+    float GetPitchInput() const { return PitchInput; }
+    /** Rolling or turning to the side, whichever is used. */
+    float GetSideInput() const { return RollInput != 0.f ? RollInput : TurnInput; }
+
     /** Ice builds up inside clouds and melts outside. Called every frame from the owning Pawn with the cloud's thickness, 0-1. */
     void UpdateIcing(float CloudDensity, float DeltaTime);
 

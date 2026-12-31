@@ -197,27 +197,30 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
     }
 
     const bool bLocked = Self->GetLock() >= 1.f;
-    const double Half = FMath::Max(17.0 * Scale, 1500.0 / Distance * Focal);
+    const double Half = FMath::Max(24.0 * Scale, 1500.0 / Distance * Focal);
     const float Thickness = (bLocked ? 3.f : 2.f) * Scale;
-    const FVector2D Corners[] = { Point + FVector2D(-Half, -Half), Point + FVector2D(Half, -Half), Point + FVector2D(Half, Half), Point + FVector2D(-Half, Half) };
-    for (int32 Index = 0; Index < 4; ++Index)
+    const double Arm = FMath::Min(Half * 0.55, 26.0 * Scale);
+    for (const FVector2D& Way : { FVector2D(-1.0, -1.0), FVector2D(1.0, -1.0), FVector2D(1.0, 1.0), FVector2D(-1.0, 1.0) })
     {
-        DrawHudLine(Corners[Index], Corners[(Index + 1) % 4], Thickness);
+        const FVector2D Corner = Point + Way * Half;
+        DrawHudLine(Corner, Corner - FVector2D(Way.X * Arm, 0.0), Thickness);
+        DrawHudLine(Corner, Corner - FVector2D(0.0, Way.Y * Arm), Thickness);
     }
-    DrawTextAt(FString::Printf(TEXT("%.1f km"), Distance / 100000.0), TEXT("Bold"), 21.f, Point.X + Half + 8.f * Scale, Point.Y - 13.f * Scale, false, Scale, HudRed);
+    const float TextLeft = Point.X + Half + 10.f * Scale;
+    DrawTextAt(FString::Printf(TEXT("%.1f KM"), Distance / 100000.0), TEXT("Bold"), 21.f, TextLeft, Point.Y - 23.f * Scale, false, Scale, HudRed);
 
-    // A diamond closes in on the box while the lock builds.
+    // A diamond closes in while the lock builds, and is gone once it holds, so that the target stays clear to see.
     if (Self->GetLock() > 0.f)
     {
-        const double Size = Half * 1.45 + (1.0 - Self->GetLock()) * 90.0 * Scale;
+        DrawTextAt(bLocked ? TEXT("LOCK") : TEXT("LOCKING"), bLocked ? TEXT("Bold") : TEXT("Regular"), bLocked ? 21.f : 17.f, TextLeft, Point.Y, false, Scale, HudRed);
+    }
+    if (Self->GetLock() > 0.f && !bLocked)
+    {
+        const double Size = Half * 1.3 + (1.0 - Self->GetLock()) * 90.0 * Scale;
         const FVector2D Tips[] = { Point + FVector2D(0.0, -Size), Point + FVector2D(Size, 0.0), Point + FVector2D(0.0, Size), Point + FVector2D(-Size, 0.0) };
         for (int32 Index = 0; Index < 4; ++Index)
         {
-            DrawHudLine(Tips[Index], Tips[(Index + 1) % 4], Thickness, 0.35f + 0.65f * Self->GetLock());
-        }
-        if (bLocked)
-        {
-            DrawCentered(TEXT("LOCK"), 21.f, Point.X, Point.Y + Size + 6.f * Scale, Scale, HudRed);
+            DrawHudLine(Tips[Index], Tips[(Index + 1) % 4], Thickness, 0.25f + 0.5f * Self->GetLock());
         }
     }
 

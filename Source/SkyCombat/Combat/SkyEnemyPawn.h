@@ -10,6 +10,7 @@
 class ASkyBattlefield;
 class USkyCombatantComponent;
 class USkyFlightMovementComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -23,6 +24,13 @@ public:
     /** Seconds from being shot down until the next enemy arrives. */
     UPROPERTY(EditAnywhere, Category = "Combat")
     float RespawnDelay = 7.f;
+
+    /** Made by Tools/blender/build_models.py and Tools/import_models.py. */
+    UPROPERTY(EditAnywhere, Category = "Model")
+    TSoftObjectPtr<UStaticMesh> JetModel;
+
+    UPROPERTY(EditAnywhere, Category = "Model")
+    TSoftObjectPtr<UStaticMesh> FlameModel;
 
     virtual void Tick(float DeltaTime) override;
     virtual UPawnMovementComponent* GetMovementComponent() const override;
@@ -46,6 +54,9 @@ private:
     TObjectPtr<UStaticMeshComponent> Body;
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
+    TArray<TObjectPtr<UStaticMeshComponent>> Flames;
+
+    UPROPERTY(VisibleAnywhere, Category = "Components")
     TObjectPtr<USkyFlightMovementComponent> FlightMovement;
 
     UPROPERTY(VisibleAnywhere, Category = "Components")
@@ -60,6 +71,7 @@ private:
     float FallTime = 3.f;
     double TrailDistance = 0.0;
     FVector TrailEnd = FVector::ZeroVector;
+    FVector TipEnds[2] = { FVector::ZeroVector, FVector::ZeroVector };
     float SinceCloud = 100.f;
     bool bFirstArrival = true;
     bool bPlayerWasDown = false;

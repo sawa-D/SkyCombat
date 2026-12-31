@@ -3,15 +3,18 @@
 #include "../Flight/SkyFlightMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
 #include "SkyBattlefield.h"
 #include "SkyCombatantComponent.h"
-#include "SkyJetMesh.h"
 
 namespace
 {
     /** Drawn larger than life, so that it can be made out at fighting distance. */
     constexpr double BodyScale = 1.5;
+    // Places on the model (cm).
+    constexpr double NozzleX = -800.0, NozzleY = 100.0, NozzleZ = -8.0;
+    // Well behind the tip, because fresh pieces of trail reach forward.
+    const FVector WingTip(-900.0, 590.0, -9.0);
 
     // Speed (cm/s) and thrust close to the player, and far away.
     constexpr float NormalMaxSpeed = 29000.f;
@@ -21,6 +24,8 @@ namespace
 }
 
 ASkyEnemyPawn::ASkyEnemyPawn()
+    : JetModel(FSoftObjectPath(TEXT("/Game/Models/SM_Jet.SM_Jet")))
+    , FlameModel(FSoftObjectPath(TEXT("/Game/Models/SM_Flame.SM_Flame")))
 {
     PrimaryActorTick.bCanEverTick = true;
     AutoPossessAI = EAutoPossessAI::Disabled;
@@ -31,6 +36,15 @@ ASkyEnemyPawn::ASkyEnemyPawn()
     Body->SetupAttachment(Root);
     Body->SetRelativeScale3D(FVector(BodyScale));
     Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    for (const double Side : { -1.0, 1.0 })
+    {
+        UStaticMeshComponent* Flame = CreateDefaultSubobject<UStaticMeshComponent>(Side < 0.0 ? TEXT("LeftFlame") : TEXT("RightFlame"));
+        Flame->SetupAttachment(Body);
+        Flame->SetRelativeLocation(FVector(NozzleX + 15.0, Side * NozzleY, NozzleZ));
+        Flame->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Flame->SetCastShadow(false);
+        Flames.Add(Flame);
+    }
 
     FlightMovement = CreateDefaultSubobject<USkyFlightMovementComponent>(TEXT("FlightMovement"));
     FlightMovement->SetUpdatedComponent(Root);
@@ -62,10 +76,10 @@ void ASkyEnemyPawn::BeginPlay()
 {
     Super::BeginPlay();
     Battlefield = ASkyBattlefield::Get(GetWorld());
-    Body->SetStaticMesh(SkyJetMesh::Get());
-    if (UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Combat/M_Jet.M_Jet")))
+    Body->SetStaticMesh(JetModel.LoadSynchronous());
+    for (UStaticMeshComponent* Flame : Flames)
     {
-        Body->SetMaterial(0, Paint);
+        Flame->SetStaticMesh(FlameModel.LoadSynchronous());
     }
     Combatant->OnDown.AddWeakLambda(this, [this]()
     {
@@ -187,24 +201,37 @@ void ASkyEnemyPawn::UpdateTrail(float DeltaTime)
     // Fresh out of a cloud it drags some of it along.
     const float Drag = 1.f - FMath::Clamp(SinceCloud / 1.3f, 0.f, 1.f);
     const float Load = FlightMovement->GetTurnLoad();
-    const float Opacity = FMath::Clamp(0.25f + 0.5f * Load + 0.6f * Drag, 0.f, 0.9f);
     const float Hurt = 1.f - Combatant->GetHealthFraction();
+    // Damaged: one thick dark trail. Otherwise two thin ones from the wing tips, plus whatever cloud it drags along.
+    const bool bSmoking = Hurt > 0.45f;
     const FVector Tail = GetActorLocation() - GetActorForwardVector() * 1200.0;
     const double Gap = FVector::Dist(Tail, TrailEnd);
     if (Gap > 1600.0)
     {
-        const float Size = 200.f + 900.f * Drag;
-        // Smoke darkens as damage builds up.
-        const bool bSmoking = Hurt > 0.45f;
-        if (Gap < 20000.0) // Not from where it was before arriving somewhere new.
+        const bool bSamePlace = Gap < 20000.0; // Not from where it was before arriving somewhere new.
+        if (bSamePlace && (bSmoking || Drag > 0.f))
         {
-            Battlefield->AddTrail(TrailEnd, Tail, Size, Size * 3.f, bSmoking ? 3.5f : 2.6f, bSmoking ? 0.85f : Opacity, bSmoking ? 0.1f : 0.85f);
+            const float Size = 200.f + 900.f * Drag;
+            Battlefield->AddTrail(TrailEnd, Tail, Size, Size * 3.f, bSmoking ? 3.5f : 2.6f, bSmoking ? 0.85f : 0.9f * Drag, bSmoking ? 0.1f : 0.85f);
         }
         TrailEnd = Tail;
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            const FVector Tip = GetActorTransform().TransformPosition(FVector(WingTip.X, Index == 0 ? -WingTip.Y : WingTip.Y, WingTip.Z) * BodyScale);
+            if (bSamePlace)
+            {
+                Battlefield->AddTrail(TipEnds[Index], Tip, 90.f, 330.f, 2.6f, FMath::Clamp(0.35f + 0.6f * Load, 0.f, 0.95f), 0.9f);
+            }
+            TipEnds[Index] = Tip;
+        }
     }
-    for (const double Side : { -78.0, 78.0 })
+
+    // Flames grow with the throttle. From far away the glow is what can be seen.
+    const float Power = FlightMovement->GetThrottle();
+    for (UStaticMeshComponent* Flame : Flames)
     {
-        const FVector Nozzle = GetActorTransform().TransformPosition(FVector(-800.0, Side, -8.0) * BodyScale);
-        Battlefield->AddGlow(Nozzle + GetVelocity() * DeltaTime, GetVelocity(), 95.f, 60.f, DeltaTime * 1.5f, FVector3f(30.f, 13.f, 5.f));
+        Flame->SetRelativeScale3D(FVector(1.2 + 5.0 * Power * Power, 1.0, 1.0));
+        const FVector Nozzle = Flame->GetComponentLocation() + GetActorForwardVector() * 40.0;
+        Battlefield->AddGlow(Nozzle + GetVelocity() * DeltaTime, GetVelocity(), 55.f, 40.f, DeltaTime * 1.5f, FVector3f(24.f, 10.f, 3.5f) * (0.35f + 0.65f * Power));
     }
 }

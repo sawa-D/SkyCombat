@@ -1,4 +1,4 @@
-"""Builds the materials for smoke, glowing things and the enemy jet. Uses the helpers in build_sky_materials.py."""
+"""Builds the materials for smoke and glowing things. Uses the helpers in build_sky_materials.py."""
 import unreal
 
 FOLDER = '/Game/Combat'
@@ -47,13 +47,7 @@ def build(sky):
     channels = {name: (instance_data(sky, glow, index, 10.0, index * 150), '') for index, name in enumerate('RGB')}
     LIB.connect_material_property(custom(glow, 'return float3(R, G, B);', float3, channels, -500, 100), '', prop.MP_EMISSIVE_COLOR)
 
-    jet = fresh('M_Jet', FOLDER)
-    paint = node(jet, unreal.MaterialExpressionVectorParameter, -500, 0, parameter_name='Color', default_value=unreal.LinearColor(0.10, 0.115, 0.135, 1))
-    LIB.connect_material_property(paint, '', prop.MP_BASE_COLOR)
-    for value, target, y in ((0.42, prop.MP_ROUGHNESS, 200), (0.35, prop.MP_METALLIC, 300)):
-        LIB.connect_material_property(node(jet, unreal.MaterialExpressionConstant, -500, y, r=value), '', target)
-
-    for material in (smoke, glow, jet):
+    for material in (smoke, glow):
         LIB.recompile_material(material)
         unreal.EditorAssetLibrary.save_loaded_asset(material)
-    return smoke, glow, jet
+    return smoke, glow
