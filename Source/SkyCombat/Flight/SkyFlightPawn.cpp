@@ -1,11 +1,13 @@
 #include "SkyFlightPawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "EngineUtils.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
@@ -13,6 +15,7 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "../Sky/SkyCloudscape.h"
 #include "SkyFlightMovementComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -32,6 +35,8 @@ namespace
 }
 
 ASkyFlightPawn::ASkyFlightPawn()
+    // Loaded when play starts: loading it here would lock the asset, and rebuilding it would crash the editor.
+    : MonitorBase(FSoftObjectPath(TEXT("/Game/Cockpit/M_Monitors.M_Monitors")))
 {
     PrimaryActorTick.bCanEverTick = true;
 
@@ -61,6 +66,9 @@ ASkyFlightPawn::ASkyFlightPawn()
     FlightMovement->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
 
     CreateCockpit();
+
+    Monitors = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Monitors"));
+    Monitors->SetupAttachment(Collision);
 }
 
 void ASkyFlightPawn::CreateCockpit()
@@ -113,6 +121,18 @@ void ASkyFlightPawn::BeginPlay()
 {
     Super::BeginPlay();
 
+    for (TActorIterator<ASkyCloudscape> It(GetWorld()); It; ++It)
+    {
+        Cloudscape = *It;
+        break;
+    }
+
+    if (UMaterialInterface* Base = MonitorBase.LoadSynchronous())
+    {
+        MonitorMaterial = UMaterialInstanceDynamic::Create(Base, this);
+        Monitors->Settings.AddBlendable(MonitorMaterial, 1.f);
+    }
+
     TArray<USceneComponent*> Parts;
     Cockpit->GetChildrenComponents(true, Parts);
     for (USceneComponent* Part : Parts)
@@ -142,10 +162,36 @@ void ASkyFlightPawn::Tick(float DeltaTime)
     FlightMovement->SetTurnInput(GetInputValue(TurnAction));
     FlightMovement->SetThrottleInput(GetInputValue(ThrottleAction));
 
+    UpdateIcing(DeltaTime);
     UpdateLook(DeltaTime);
     UpdateHeadMotion(DeltaTime);
     UpdateSpeedFeel(DeltaTime);
     ApplyCamera();
+    UpdateMonitors();
+}
+
+void ASkyFlightPawn::UpdateIcing(float DeltaTime)
+{
+    const FSkyFlightTuning& Tuning = FlightMovement->Tuning;
+    CloudDensity = Cloudscape ? Cloudscape->GetCloudDensity(GetActorLocation()) : 0.f;
+    // Thin cloud neither builds nor melts much, so brushing past an edge is safe.
+    const float Rate = CloudDensity > 0.f ? CloudDensity / Tuning.IceBuildTime : -1.f / Tuning.IceMeltTime;
+    Ice = FMath::Clamp(Ice + Rate * DeltaTime, 0.f, 1.f);
+    FlightMovement->Icing = Ice;
+}
+
+void ASkyFlightPawn::UpdateMonitors()
+{
+    if (!MonitorMaterial)
+    {
+        return;
+    }
+    const FQuat View = Camera->GetRelativeRotation().Quaternion();
+    MonitorMaterial->SetVectorParameterValue(TEXT("Forward"), FLinearColor(FVector(View.GetForwardVector())));
+    MonitorMaterial->SetVectorParameterValue(TEXT("Right"), FLinearColor(FVector(View.GetRightVector())));
+    MonitorMaterial->SetVectorParameterValue(TEXT("Up"), FLinearColor(FVector(View.GetUpVector())));
+    MonitorMaterial->SetScalarParameterValue(TEXT("TanHalfFov"), FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)));
+    MonitorMaterial->SetScalarParameterValue(TEXT("Ice"), Ice);
 }
 
 void ASkyFlightPawn::UpdateLook(float DeltaTime)
@@ -205,7 +251,7 @@ void ASkyFlightPawn::UpdateSpeedFeel(float DeltaTime)
     Camera->SetFieldOfView(BaseFieldOfView + Speed * Tuning.SpeedFovIncrease);
 
     // Squared so that it is calm at cruise and only builds up near the limits.
-    const float Shake = FMath::Min(0.4f * Speed * Speed + 0.6f * Load * Load, 1.f) * Tuning.ShakeStrength;
+    const float Shake = FMath::Min(0.4f * Speed * Speed + 0.6f * Load * Load + Tuning.CloudShake * CloudDensity, 1.f) * Tuning.ShakeStrength;
     ShakeTime += DeltaTime * ShakeFrequency;
     auto Noise = [this](float Channel)
     {

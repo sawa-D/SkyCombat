@@ -16,7 +16,7 @@ struct FSkyFlightTuning
 
     /** Engine thrust: acceleration (cm/s^2) applied at full throttle. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "20000"))
-    float EnginePower = 9600.f;
+    float EnginePower = 14400.f;
 
     /** How fast the throttle follows input, per second (higher = snappier). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "10"))
@@ -24,15 +24,15 @@ struct FSkyFlightTuning
 
     /** Speed floor (cm/s): arcade-style, never flies slower than this. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "10000"))
-    float MinSpeed = 3200.f;
+    float MinSpeed = 6000.f;
 
     /** Top speed (cm/s). */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "40000"))
-    float MaxSpeed = 24000.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "60000"))
+    float MaxSpeed = 36000.f;
 
     /** Drag strength: DragForce = Drag * Speed^2. Level top speed is about sqrt(EnginePower / Drag). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "0.0002"))
-    float Drag = 0.0000167f;
+    float Drag = 0.0000111f;
 
     /** How much gravity affects forward speed (0 = ignored/easy, 1 = realistic-ish). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))
@@ -64,11 +64,29 @@ struct FSkyFlightTuning
 
     /** Below this speed (cm/s), control authority starts dropping off. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "15000"))
-    float ControlAuthoritySpeedThreshold = 6400.f;
+    float ControlAuthoritySpeedThreshold = 9600.f;
 
     /** Minimum control authority retained even at zero speed (0-1). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
     float MinControlAuthority = 0.35f;
+
+    // --- Icing inside clouds ---
+
+    /** Seconds in thick cloud until fully iced. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Icing", meta = (ClampMin = "1", UIMin = "1", UIMax = "60"))
+    float IceBuildTime = 15.f;
+
+    /** Seconds in clear air until all ice is gone. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Icing", meta = (ClampMin = "1", UIMin = "1", UIMax = "60"))
+    float IceMeltTime = 10.f;
+
+    /** How much full icing dulls the controls (0 = not at all, 1 = strongly). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Icing", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+    float IceControlLoss = 0.8f;
+
+    /** Extra drag at full icing, as a fraction of normal drag. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Icing", meta = (ClampMin = "0", UIMin = "0", UIMax = "3"))
+    float IceDrag = 0.8f;
 
     // --- Head motion (cockpit look-ahead / G-sway) ---
 
@@ -101,6 +119,10 @@ struct FSkyFlightTuning
     /** View vibration from high speed and hard turns. 0 = none, 1 = normal. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "3", UIMin = "0", UIMax = "3"))
     float ShakeStrength = 1.f;
+
+    /** Extra vibration while inside a cloud, before ShakeStrength. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+    float CloudShake = 0.5f;
 
     /** How much the edges of the view darken in hard turns. 0 = none, 1 = full. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))

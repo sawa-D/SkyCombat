@@ -9,6 +9,10 @@
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UPostProcessComponent;
+class ASkyCloudscape;
 class USceneComponent;
 class UStaticMesh;
 class USkyFlightMovementComponent;
@@ -43,6 +47,12 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look", meta = (ClampMin = "0.1"))
     float RecenterSpeed = 8.f;
 
+    /** Ice on the aircraft, 0 (clean) to 1 (fully iced). */
+    float GetIce() const { return Ice; }
+
+    /** The level's clouds, or null. */
+    const ASkyCloudscape* GetCloudscape() const { return Cloudscape; }
+
 protected:
     virtual void BeginPlay() override;
 
@@ -58,6 +68,14 @@ protected:
     /** Placeholder cockpit (two sticks and a small console), fixed to the aircraft so head motion is visible against it. */
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<USceneComponent> Cockpit;
+
+    /** Draws the monitor seams and the frost over the outside view. */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UPostProcessComponent> Monitors;
+
+    /** Made by Tools/build_sky_materials.py. */
+    UPROPERTY(EditAnywhere, Category = "Components")
+    TSoftObjectPtr<UMaterialInterface> MonitorBase;
 
 private:
     /** Builds the placeholder cockpit from engine basic shapes. Constructor only. */
@@ -75,6 +93,12 @@ private:
 
     /** Updates vibration, field of view and edge darkening from speed and turn load. */
     void UpdateSpeedFeel(float DeltaTime);
+
+    /** Ice builds up inside clouds and melts outside. */
+    void UpdateIcing(float DeltaTime);
+
+    /** Tells the monitor material where the player looks, so that the seams stay fixed to the aircraft. */
+    void UpdateMonitors();
 
     /** Combines free look, head motion and vibration into the camera transform. */
     void ApplyCamera();
@@ -113,6 +137,16 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UInputAction> RecenterAction;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> MonitorMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<ASkyCloudscape> Cloudscape;
+
+    float Ice = 0.f;
+    /** Thickness of the cloud around the aircraft, 0-1. */
+    float CloudDensity = 0.f;
 
     /** View direction relative to the aircraft. */
     FRotator LookRotation = FRotator::ZeroRotator;

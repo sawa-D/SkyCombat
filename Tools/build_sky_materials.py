@@ -1,0 +1,277 @@
+"""Builds the sky materials. Run in the Unreal Editor (Python), then save.
+
+The materials are generated so that their code can be read and compared as text.
+"""
+import unreal
+
+FOLDER = '/Game/Environment'
+LIB = unreal.MaterialEditingLibrary
+
+# Keep in step with FSkyCloudField::SampleDensity in Source/SkyCombat/Sky/SkyCloudField.cpp.
+# P is the world position in cm. Returns (may contain cloud, distance to the rough shape in metres).
+SHAPE_CODE = '''
+const float3 M = P * 0.01;
+const float2 UV = M.xy / 40960.0 + 0.5;
+const float W = clamp(M.z / 8000.0, 0.005, 0.995);
+const float D = (1.0 - 2.0 * Texture3DSampleLevel(Shape, ShapeSampler, float3(UV, W), 0).r) * 640.0;
+const float Limit = 0.5 * (BulgeDepth + DetailDepth);
+return float4(D < Limit ? 1.0 : 0.0, D, 0.0, 0.0);
+'''
+
+DENSITY_CODE = '''
+const float3 M = P * 0.01;
+float D = Field.y;
+const float Bulge = Texture3DSampleLevel(Noise, NoiseSampler, M / 2600.0, 0).r;
+const float Detail = Texture3DSampleLevel(Noise, NoiseSampler, M / 830.0, 0).g;
+D += (0.5 - Bulge) * BulgeDepth + (0.5 - Detail) * DetailDepth;
+float Density = saturate(-D / EdgeSoftness);
+// Wisps on nearby cloud only; far away they would be smaller than a pixel.
+const float Near = saturate(1.0 - Distance / 400000.0);
+if (Near > 0.0 && Density > 0.0 && Density < 1.0)
+{
+    const float Fine = Texture3DSampleLevel(Noise, NoiseSampler, M / 210.0, 0).g;
+    Density = saturate(Density - Fine * 0.55 * Near * (1.0 - Density));
+}
+// Creases between bulges trap light: slightly darker there, so that front-lit clouds keep their form.
+const float Raised = saturate((Bulge * 0.65 + Detail * 0.35 - 0.30) / 0.35);
+// Thinner within 300 m of the camera: full-strength cloud there fades within a step or two, which looks grainy.
+const float Thinning = lerp(NearExtinction, 1.0, smoothstep(0.0, 30000.0, Distance));
+return float2(Density * Density * Extinction * Thinning, lerp(0.86, 0.995, Raised));
+'''
+
+
+def fresh_material(name, folder=FOLDER):
+    path = f'{folder}/{name}'
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        material = unreal.load_asset(path)
+        LIB.delete_all_material_expressions(material)
+        return material
+    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+
+
+def node(material, cls, x, y, **properties):
+    expression = LIB.create_material_expression(material, cls, x, y)
+    for key, value in properties.items():
+        expression.set_editor_property(key, value)
+    return expression
+
+
+def scalar(material, name, value, x, y):
+    return node(material, unreal.MaterialExpressionScalarParameter, x, y, parameter_name=name, default_value=value)
+
+
+def custom(material, code, output, inputs, x, y):
+    """inputs: name -> (expression, output name)"""
+    pins = []
+    for name in inputs:
+        pin = unreal.CustomInput()
+        pin.set_editor_property('input_name', name)
+        pins.append(pin)
+    expression = node(material, unreal.MaterialExpressionCustom, x, y, code=code, output_type=output, inputs=pins)
+    for name, (source, pin) in inputs.items():
+        if not LIB.connect_material_expressions(source, pin, expression, name):
+            raise RuntimeError(f'could not connect {name}')
+    return expression
+
+
+def volume(material, name, asset, x, y):
+    return node(material, unreal.MaterialExpressionTextureObjectParameter, x, y, parameter_name=name,
+                texture=unreal.load_asset(asset), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+
+
+def build_clouds():
+    m = fresh_material('M_SkyCloudscape')
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE)
+    m.set_editor_property('material_domain', unreal.MaterialDomain.MD_VOLUME)
+    m.set_editor_property('used_with_volumetric_cloud', True)
+    placeholder = '/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced'
+    position = node(m, unreal.MaterialExpressionWorldPosition, -1400, 0)
+    camera = node(m, unreal.MaterialExpressionCameraPositionWS, -1400, 120)
+    distance = node(m, unreal.MaterialExpressionDistance, -1200, 100)
+    LIB.connect_material_expressions(position, '', distance, 'A')
+    LIB.connect_material_expressions(camera, '', distance, 'B')
+    shape = volume(m, 'Shape', placeholder, -1400, 300)
+    noise = volume(m, 'Noise', placeholder, -1400, 550)
+    bulge = scalar(m, 'BulgeDepth', 420.0, -1400, 800)
+    detail = scalar(m, 'DetailDepth', 190.0, -1400, 900)
+    soft = scalar(m, 'EdgeSoftness', 95.0, -1400, 1000)
+    extinction = scalar(m, 'Extinction', 0.035, -1400, 1100)
+    near = scalar(m, 'NearExtinction', 0.25, -1400, 1200)
+
+    float4 = unreal.CustomMaterialOutputType.CMOT_FLOAT4
+    float1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
+    field = custom(m, SHAPE_CODE, float4, {'P': (position, ''), 'Shape': (shape, ''), 'BulgeDepth': (bulge, ''), 'DetailDepth': (detail, '')}, -900, 300)
+    advanced = node(m, unreal.MaterialExpressionVolumetricAdvancedMaterialOutput, 0, 500,
+                    const_phase_g=0.72, const_phase_g2=-0.15, const_phase_blend=0.45,
+                    multi_scattering_approximation_octave_count=1,
+                    const_multi_scattering_contribution=0.85, const_multi_scattering_occlusion=0.12,
+                    const_multi_scattering_eccentricity=0.35,
+                    ground_contribution=False, gray_scale_material=True, ray_march_volume_shadow=True)
+    if not LIB.connect_material_expressions(field, '', advanced, 'ConservativeDensity'):
+        raise RuntimeError('conservative density: ' + str(LIB.get_material_expression_input_names(advanced)))
+    stored = node(m, unreal.MaterialExpressionVolumetricAdvancedMaterialInput, -900, 600)
+    cloud = custom(m, DENSITY_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT2, {
+        'P': (position, ''), 'Field': (stored, 'ConservativeDensity as Float4'), 'Noise': (noise, ''), 'Distance': (distance, ''),
+        'BulgeDepth': (bulge, ''), 'DetailDepth': (detail, ''), 'EdgeSoftness': (soft, ''), 'Extinction': (extinction, ''), 'NearExtinction': (near, '')}, -500, 600)
+    # Sky light fades with depth and towards the underside, which gives the shaded side its form.
+    occlusion = custom(m, 'return saturate(0.25 + 0.55 * saturate((P.z * 0.01 - 700.0) / 3500.0) + 0.45 * saturate(1.0 + Field.y / 260.0));', float1,
+                       {'P': (position, ''), 'Field': (stored, 'ConservativeDensity as Float4')}, -500, 900)
+    LIB.connect_material_property(occlusion, '', unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    density = node(m, unreal.MaterialExpressionComponentMask, -250, 600, r=True, g=False, b=False, a=False)
+    albedo = node(m, unreal.MaterialExpressionComponentMask, -250, 0, r=False, g=True, b=False, a=False)
+    LIB.connect_material_expressions(cloud, '', density, '')
+    LIB.connect_material_expressions(cloud, '', albedo, '')
+    LIB.connect_material_property(albedo, '', unreal.MaterialProperty.MP_BASE_COLOR)
+    LIB.connect_material_property(density, '', unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    LIB.recompile_material(m)
+    unreal.EditorAssetLibrary.save_loaded_asset(m)
+    return m
+
+
+NOISE_CODE = '''
+struct FNoise
+{
+    float Hash(float2 V)
+    {
+        // Whole-number maths: a fractional hash left visible seams between cells.
+        uint2 K = uint2(int2(V)) * uint2(1597334677u, 3812015801u);
+        uint H = (K.x ^ K.y) * 1597334677u;
+        return float((H ^ (H >> 15)) & 0xffffffu) / 16777215.0;
+    }
+    float Value(float2 V)
+    {
+        const float2 I = floor(V); float2 F = frac(V); F = F * F * (3.0 - 2.0 * F);
+        return lerp(lerp(Hash(I), Hash(I + float2(1, 0)), F.x), lerp(Hash(I + float2(0, 1)), Hash(I + float2(1, 1)), F.x), F.y);
+    }
+    float Layers(float2 V, int Count)
+    {
+        float Sum = 0.0, Weight = 0.5;
+        for (int Index = 0; Index < Count; ++Index) { Sum += Value(V) * Weight; V = float2(0.8 * V.x - 0.6 * V.y, 0.6 * V.x + 0.8 * V.y) * 2.07 + 17.3; Weight *= 0.5; }
+        return Sum;
+    }
+};
+'''
+
+# High, thin cirrus painted on the sky itself, 9 km up. Streaks follow one wind direction.
+CIRRUS_CODE = NOISE_CODE + '''
+FNoise N;
+const float3 Dir = normalize(P - Eye);
+const float Up = max(Dir.z, 0.001);
+const float2 Plane = (Eye.xy * 0.00001 + Dir.xy / (Up + 0.06) * 8.0);
+const float2 Along = float2(0.82, 0.57);
+float2 Q = float2(dot(Plane, Along), dot(Plane, float2(-Along.y, Along.x)));
+Q.y += (N.Layers(Q * 0.06 + 40.0, 2) - 0.4) * 5.0;
+const float Patches = smoothstep(0.34, 0.62, N.Layers(Q * float2(0.05, 0.09), 3));
+const float Streaks = N.Layers(Q * float2(0.22, 0.75) + 9.0, 5);
+const float Fibres = N.Layers(Q * float2(0.7, 3.2), 4);
+float Cover = Patches * smoothstep(0.34, 0.86, Streaks * 0.78 + Fibres * 0.30);
+Cover *= smoothstep(0.03, 0.22, Dir.z) * Amount;
+const float Facing = saturate(dot(Dir, Sun));
+const float3 Lit = SunColor * (0.055 + 0.10 * pow(Facing, 6.0) + 0.25 * pow(Facing, 60.0));
+return Sky * (1.0 - 0.25 * Cover) + Lit * Cover;
+'''
+
+
+def build_sky_dome():
+    m = fresh_material('M_SkyDome')
+    m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property('is_sky', True)
+    m.set_editor_property('two_sided', True)
+    position = node(m, unreal.MaterialExpressionWorldPosition, -900, 0)
+    eye = node(m, unreal.MaterialExpressionCameraPositionWS, -900, 100)
+    luminance = node(m, unreal.MaterialExpressionSkyAtmosphereViewLuminance, -900, 200)
+    disk = node(m, unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, -900, 300)
+    sun = node(m, unreal.MaterialExpressionSkyAtmosphereLightDirection, -900, 400)
+    color = node(m, unreal.MaterialExpressionSkyAtmosphereLightIlluminance, -900, 500)
+    LIB.connect_material_expressions(eye, '', color, 'WorldPosition')
+    amount = scalar(m, 'CirrusAmount', 0.8, -900, 600)
+    cirrus = custom(m, CIRRUS_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3, {
+        'P': (position, ''), 'Eye': (eye, ''), 'Sky': (luminance, ''), 'Sun': (sun, ''), 'SunColor': (color, ''), 'Amount': (amount, '')}, -500, 100)
+    total = node(m, unreal.MaterialExpressionAdd, -200, 100)
+    LIB.connect_material_expressions(cirrus, '', total, 'A')
+    LIB.connect_material_expressions(disk, '', total, 'B')
+    LIB.connect_material_property(total, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    LIB.recompile_material(m)
+    unreal.EditorAssetLibrary.save_loaded_asset(m)
+    return m
+
+
+def build_sea():
+    """Two wave sizes that flatten out with distance, so that the sea does not shimmer or show its tiling from high up."""
+    m = fresh_material('M_Sea')
+    position = node(m, unreal.MaterialExpressionWorldPosition, -1200, 0)
+    eye = node(m, unreal.MaterialExpressionCameraPositionWS, -1200, 150)
+    time = node(m, unreal.MaterialExpressionTime, -1200, 250)
+    waves = node(m, unreal.MaterialExpressionTextureObjectParameter, -1200, 350, parameter_name='Waves',
+                 texture=unreal.load_asset(FOLDER + '/T_SeaNormal'), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    code = '''
+const float2 M = P.xy * 0.01;
+const float Far = distance(P, Eye) * 0.01;
+float2 Slope = 0.0;
+Slope += UnpackNormalMap(Texture2DSample(Waves, WavesSampler, M / 61.0 + T * float2(0.020, 0.011))).xy * exp(-Far / 700.0);
+Slope += UnpackNormalMap(Texture2DSample(Waves, WavesSampler, M.yx / 337.0 - T * float2(0.006, 0.009))).xy * 0.55 * exp(-Far / 4500.0);
+Slope += UnpackNormalMap(Texture2DSample(Waves, WavesSampler, M / 1730.0 + T * 0.0015)).xy * 0.22;
+return normalize(float3(Slope * 0.55, 1.0));
+'''
+    normal = custom(m, code, unreal.CustomMaterialOutputType.CMOT_FLOAT3, {'P': (position, ''), 'Eye': (eye, ''), 'T': (time, ''), 'Waves': (waves, '')}, -700, 200)
+    color = node(m, unreal.MaterialExpressionConstant3Vector, -400, 0, constant=unreal.LinearColor(0.006, 0.030, 0.050, 1))
+    roughness = node(m, unreal.MaterialExpressionConstant, -400, 100, r=0.24)
+    m.set_editor_property('tangent_space_normal', False)
+    LIB.connect_material_property(color, '', unreal.MaterialProperty.MP_BASE_COLOR)
+    LIB.connect_material_property(roughness, '', unreal.MaterialProperty.MP_ROUGHNESS)
+    LIB.connect_material_property(normal, '', unreal.MaterialProperty.MP_NORMAL)
+    LIB.recompile_material(m)
+    unreal.EditorAssetLibrary.save_loaded_asset(m)
+    return m
+
+
+# Drawn over the finished picture. Panels are fixed to the aircraft: 45 degrees wide, 40 degrees high.
+MONITOR_CODE = NOISE_CODE + '''
+FNoise N;
+const float2 S = UV * 2.0 - 1.0;
+const float3 View = float3(1.0, S.x * TanHalfFov, -S.y * TanHalfFov * ViewSize.y / ViewSize.x);
+const float3 Dir = normalize(View.x * Forward + View.y * Right + View.z * Up);
+const float2 Angle = float2(atan2(Dir.y, Dir.x), asin(clamp(Dir.z, -1.0, 1.0))) * 57.29578;
+const float2 Panel = float2(45.0, 40.0);
+const float2 Cell = frac(Angle / Panel + 0.5);
+// Degrees to the nearest seam, measured on screen so that lines keep their width.
+float2 Edge = min(Cell, 1.0 - Cell) * Panel;
+Edge.x *= cos(Angle.y / 57.29578);
+const float DegreesPerPixel = TanHalfFov * 2.0 / ViewSize.x * 57.29578 * View.x / dot(View, View);
+const float Near = min(Edge.x, Edge.y);
+const float Seam = 1.0 - smoothstep(0.6, 1.6, Near / DegreesPerPixel);
+// The cockpit itself stands in front of the monitors.
+const float Outside = Depth > 300.0 ? 1.0 : 0.0;
+
+// Frost creeps in from the edges of every panel.
+const float Soft = N.Layers(Angle * 0.35 + 200.0, 4);
+// Needles: noise stretched along two directions.
+const float2 Turned = float2(Angle.x + Angle.y, Angle.x - Angle.y) * 0.707;
+const float Needles = max(N.Layers(Turned * float2(0.5, 4.0) + 300.0, 3), N.Layers(Turned * float2(4.0, 0.5) + 500.0, 3));
+const float Crystal = Soft * 0.55 + Needles * 0.55;
+const float Reach = Ice * 17.0;
+const float Frost = saturate((Reach - Near + (Crystal - 0.5) * 16.0 * saturate(Ice * 4.0)) / (5.0 + Reach * 0.7)) * saturate(Ice * 3.0);
+float3 Color = Scene.rgb * (1.0 - 0.22 * Seam * Outside);
+Color = lerp(Color, float3(0.80, 0.87, 0.93) * (0.70 + 0.40 * Crystal), Frost * 0.88 * Outside);
+return Color;
+'''
+
+
+def build_monitors():
+    m = fresh_material('M_Monitors', '/Game/Cockpit')
+    m.set_editor_property('material_domain', unreal.MaterialDomain.MD_POST_PROCESS)
+    m.set_editor_property('blendable_location', unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
+    scene = node(m, unreal.MaterialExpressionSceneTexture, -900, 0, scene_texture_id=unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    depth = node(m, unreal.MaterialExpressionSceneDepth, -900, 200)
+    screen = node(m, unreal.MaterialExpressionScreenPosition, -900, 300)
+    size = node(m, unreal.MaterialExpressionViewSize, -900, 400)
+    inputs = {'Scene': (scene, 'Color'), 'Depth': (depth, ''), 'UV': (screen, 'ViewportUV'), 'ViewSize': (size, '')}
+    for index, (name, value) in enumerate({'Forward': (1, 0, 0), 'Right': (0, 1, 0), 'Up': (0, 0, 1)}.items()):
+        inputs[name] = (node(m, unreal.MaterialExpressionVectorParameter, -900, 650 + index * 200, parameter_name=name, default_value=unreal.LinearColor(*value, 0)), '')
+    inputs['TanHalfFov'] = (scalar(m, 'TanHalfFov', 1.19, -900, 1250), '')
+    inputs['Ice'] = (scalar(m, 'Ice', 0.0, -900, 1350), '')
+    output = custom(m, MONITOR_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs, -400, 200)
+    LIB.connect_material_property(output, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    LIB.recompile_material(m)
+    unreal.EditorAssetLibrary.save_loaded_asset(m)
+    return m

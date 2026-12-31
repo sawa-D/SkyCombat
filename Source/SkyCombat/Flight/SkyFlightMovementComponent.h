@@ -29,6 +29,10 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "Flight State")
     FRotator CurrentAngularVelocity = FRotator::ZeroRotator;
 
+    /** Ice on the aircraft, 0-1: controls turn sluggish and drag rises. Set by the owning Pawn. */
+    UPROPERTY(BlueprintReadOnly, Category = "Flight State")
+    float Icing = 0.f;
+
     // -1..1 input setters (0..1 for throttle), called every frame from the owning Pawn.
     void SetPitchInput(float Value) { PitchInput = FMath::Clamp(Value, -1.f, 1.f); }
     void SetRollInput(float Value) { RollInput = FMath::Clamp(Value, -1.f, 1.f); }

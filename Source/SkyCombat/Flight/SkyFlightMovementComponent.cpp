@@ -25,7 +25,8 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
     ForwardSpeed += (Thrust + GravityAlongNose) * DeltaTime;
 
     // Quadratic drag, integrated implicitly so it stays stable at low frame rates.
-    ForwardSpeed /= 1.f + Tuning.Drag * FMath::Abs(ForwardSpeed) * DeltaTime;
+    const float Drag = Tuning.Drag * (1.f + Icing * Tuning.IceDrag);
+    ForwardSpeed /= 1.f + Drag * FMath::Abs(ForwardSpeed) * DeltaTime;
     ForwardSpeed = FMath::Clamp(ForwardSpeed, Tuning.MinSpeed, FMath::Max(Tuning.MinSpeed, Tuning.MaxSpeed));
     ForwardAcceleration = (ForwardSpeed - PreviousSpeed) / DeltaTime;
 
@@ -47,7 +48,7 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
 void USkyFlightMovementComponent::UpdateAngularVelocity(float DeltaTime)
 {
     const float Authority = GetControlAuthority();
-    const float Response = Tuning.ControlResponsiveness;
+    const float Response = Tuning.ControlResponsiveness * FMath::Lerp(1.f, 0.35f, Icing * Tuning.IceControlLoss);
     const float PitchTarget = PitchInput * Tuning.MaxPitchRate * Authority;
     const float YawTarget = YawInput * Tuning.MaxYawRate * Authority;
     FRotator& Rates = CurrentAngularVelocity;
@@ -134,11 +135,12 @@ float USkyFlightMovementComponent::GetTurnLoad() const
 
 float USkyFlightMovementComponent::GetControlAuthority() const
 {
+    const float IceFactor = 1.f - 0.6f * Icing * Tuning.IceControlLoss;
     if (Tuning.ControlAuthoritySpeedThreshold <= 0.f)
     {
-        return 1.f;
+        return IceFactor;
     }
 
     const float Alpha = FMath::Clamp(ForwardSpeed / Tuning.ControlAuthoritySpeedThreshold, 0.f, 1.f);
-    return FMath::Lerp(Tuning.MinControlAuthority, 1.f, Alpha);
+    return FMath::Lerp(Tuning.MinControlAuthority, 1.f, Alpha) * IceFactor;
 }
