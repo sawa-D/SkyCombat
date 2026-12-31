@@ -268,6 +268,30 @@ const float Fit = smoothstep(0.35, 0.75, N.Value(float2(Time * 1.7 + Id.x * 7.0,
 float Trouble = State >= 1.0 ? 1.0 : State * (0.25 + 0.75 * Fit);
 Trouble = max(Trouble, HitPulse * HitPulse * (0.2 + 0.8 * smoothstep(-0.2, 0.8, dot(Dir, HitDirection)))) * Outside;
 float3 Picture = Scene.rgb;
+
+// Speed: the rim of the view streams away from where the aircraft is heading. The middle stays sharp for aiming.
+const float Rush = Flow * smoothstep(0.55, 1.25, length(S * float2(1.0, 0.8))) * Outside;
+if (Rush > 0.01)
+{
+    const float Jitter = N.Hash(floor(UV * ViewSize) + floor(frac(Time) * 60.0) * 61.0);
+    float4 Sum = float4(Picture, 1.0);
+    for (int Step = 0; Step < 8; ++Step)
+    {
+        const float3 Back = Dir + Heading * (0.06 * Rush * (Step + Jitter) / 8.0);
+        const float2 Flat = float2(dot(Back, Right), -dot(Back, Up) * ViewSize.x / ViewSize.y) / (max(dot(Back, Forward), 0.05) * TanHalfFov);
+        const float2 Spot = clamp(Flat * 0.5 + 0.5, 0.002, 0.998);
+        // Leave the cockpit and its softened outline out, or they would smear into the sky.
+        float Nearest = 1.0e9;
+        for (int Corner = 0; Corner < 4; ++Corner)
+        {
+            const float2 Beside = Spot + float2(Corner & 1 ? 2.0 : -2.0, Corner & 2 ? 2.0 : -2.0) / ViewSize;
+            Nearest = min(Nearest, SceneTextureLookup(ViewportUVToSceneTextureUV(clamp(Beside, 0.002, 0.998), 1), 1, false).r);
+        }
+        const float Clear = Nearest > 300.0 ? 1.0 : 0.0;
+        Sum += float4(SceneTextureLookup(ViewportUVToSceneTextureUV(Spot, 14), 14, false).rgb, 1.0) * Clear;
+    }
+    Picture = Sum.rgb / Sum.a;
+}
 if (Trouble > 0.01)
 {
     // Bands of the picture slip sideways, colours come apart.
@@ -286,6 +310,24 @@ if (Trouble > 0.01)
     Picture = lerp(Picture, Grain * 0.55, 0.35 * Trouble * Trouble);
     // Whole-picture dropouts just before it fails.
     Picture *= State >= 1.0 && N.Hash(float2(Tick, Id.x + Id.y * 9.0)) > 0.62 ? 0.15 : 1.0;
+}
+
+if (Rush > 0.01)
+{
+    // Thin streaks of air passing by, in lanes around the heading. They lie in space, so they lengthen and speed up towards the rim.
+    const float Lanes = 140.0;
+    const float3 AxisA = normalize(cross(Heading, abs(Heading.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
+    const float3 AxisB = cross(Heading, AxisA);
+    const float2 Around = float2(dot(Dir, AxisA), dot(Dir, AxisB));
+    const float Out = max(length(Around), 0.02);
+    const float Turned = atan2(Around.y, Around.x) / 6.28318 * Lanes;
+    const float Lane = floor(Turned);
+    const float Along = dot(Dir, Heading) / Out * (0.4 + 1.6 * N.Hash(float2(Lane + 200.0, 7.0))) + Travel;
+    const float Place = frac(Along);
+    const float Shown = step(0.65, N.Hash(float2(Lane + 200.0, floor(Along) + 100.0)));
+    const float Body = smoothstep(0.0, 0.2, Place) * (1.0 - smoothstep(0.2, 0.5, Place));
+    const float Pixels = abs(frac(Turned) - 0.5) * 360.0 / Lanes * Out / DegreesPerPixel;
+    Picture = lerp(Picture, 1.0, saturate(0.20 * Rush * Shown * Body * (1.0 - smoothstep(0.4, 1.8, Pixels))));
 }
 
 float3 Color = Picture * (1.0 - 0.22 * Seam * Outside);
@@ -326,6 +368,10 @@ def build_monitors():
     inputs['Time'] = (node(m, unreal.MaterialExpressionTime, -900, 1450), '')
     inputs['HitPulse'] = (scalar(m, 'HitPulse', 0.0, -900, 1550), '')
     inputs['HitDirection'] = (node(m, unreal.MaterialExpressionVectorParameter, -900, 1650, parameter_name='HitDirection', default_value=unreal.LinearColor(1, 0, 0, 0)), '')
+    # Set from speed by ASkyFlightPawn::UpdateMonitors: strength, distance flown, and direction of flight in the aircraft's axes.
+    inputs['Flow'] = (scalar(m, 'Flow', 0.0, -900, 1850), '')
+    inputs['Travel'] = (scalar(m, 'Travel', 0.0, -900, 1950), '')
+    inputs['Heading'] = (node(m, unreal.MaterialExpressionVectorParameter, -900, 2050, parameter_name='Heading', default_value=unreal.LinearColor(1, 0, 0, 0)), '')
     # FSkyCockpitDamage: column, row, state (0-1 disturbed, 1-2 going dark).
     for index in range(8):
         inputs[f'Panel{index}'] = (node(m, unreal.MaterialExpressionVectorParameter, -1200, index * 200, parameter_name=f'Panel{index}', default_value=unreal.LinearColor(99, 99, 0, 0)), '')

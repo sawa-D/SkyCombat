@@ -148,6 +148,10 @@ struct FSkyFlightTuning
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "30", UIMin = "0", UIMax = "30"))
     float SpeedFovIncrease = 8.f;
 
+    /** How strongly the rim of the view blurs and streaks past at speed. 0 = none, 1 = normal. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))
+    float EdgeFlowStrength = 1.f;
+
     /** View vibration from high speed and hard turns. 0 = none, 1 = normal. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "3", UIMin = "0", UIMax = "3"))
     float ShakeStrength = 1.f;

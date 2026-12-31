@@ -34,6 +34,13 @@ namespace
     /** How quickly the edges darken and clear again, per second. */
     constexpr float VignetteResponse = 2.5f;
 
+    /** Fraction of top speed at which the rim of the view starts to stream past. */
+    constexpr float FlowStartSpeed = 0.2f;
+    /** How fast the streaks there move at top speed, in spacings per second. Slower than real air, which would only flicker. */
+    constexpr float FlowRate = 3.f;
+    /** The streak pattern repeats after this many spacings, to keep the number small. */
+    constexpr float FlowWrap = 1024.f;
+
     /** Vibration at ShakeStrength 1 in the worst case: noise steps per second, cm and deg. */
     constexpr float ShakeFrequency = 14.f;
     constexpr float ShakeDistance = 0.3f;
@@ -391,6 +398,10 @@ void ASkyFlightPawn::UpdateMonitors()
     MonitorMaterial->SetVectorParameterValue(TEXT("Up"), FLinearColor(FVector(View.GetUpVector())));
     MonitorMaterial->SetScalarParameterValue(TEXT("TanHalfFov"), GetTanHalfFov(Cast<APlayerController>(Controller)));
     MonitorMaterial->SetScalarParameterValue(TEXT("Ice"), FlightMovement->Icing);
+    MonitorMaterial->SetScalarParameterValue(TEXT("Flow"), FMath::SmoothStep(FlowStartSpeed, 1.f, FlightMovement->GetSpeedFraction()) * FlightMovement->Tuning.EdgeFlowStrength);
+    MonitorMaterial->SetScalarParameterValue(TEXT("Travel"), FlowTravel);
+    const FVector Heading = GetActorTransform().InverseTransformVectorNoScale(FlightMovement->Velocity).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+    MonitorMaterial->SetVectorParameterValue(TEXT("Heading"), FLinearColor(Heading));
     MonitorMaterial->SetVectorParameterValue(TEXT("HitDirection"), FLinearColor(HitDirection));
     MonitorMaterial->SetScalarParameterValue(TEXT("HitPulse"), HitFlash);
     static const FName PanelNames[FSkyCockpitDamage::MaxMonitors] = { TEXT("Panel0"), TEXT("Panel1"), TEXT("Panel2"), TEXT("Panel3"), TEXT("Panel4"), TEXT("Panel5"), TEXT("Panel6"), TEXT("Panel7") };
@@ -473,6 +484,8 @@ void ASkyFlightPawn::UpdateSpeedFeel(float DeltaTime)
     const float Load = FlightMovement->GetTurnLoad();
 
     Camera->SetFieldOfView(BaseFieldOfView + Speed * Tuning.SpeedFovIncrease);
+
+    FlowTravel = FMath::Fmod(FlowTravel + DeltaTime * FlowRate * Speed, FlowWrap);
 
     // Squared so that it is calm at cruise and only builds up near the limits.
     const float Shake = FMath::Min(0.4f * Speed * Speed + 0.6f * Load * Load + Tuning.CloudShake * CloudDensity + (Combatant->IsFiring() ? 0.25f : 0.f), 1.f) * Tuning.ShakeStrength

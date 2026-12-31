@@ -266,6 +266,9 @@ private:
     FRotator ShakeRotation = FRotator::ZeroRotator;
     float ShakeTime = 0.f;
 
+    /** How far the streaks at the rim of the view have moved, in streak spacings. */
+    float FlowTravel = 0.f;
+
     /** Edge darkening at full strength, 0-1. */
     float TurnVignette = 0.f;
 };
