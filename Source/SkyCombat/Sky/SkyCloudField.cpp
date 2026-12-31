@@ -244,7 +244,7 @@ float FSkyCloudField::SampleNoise(const FVector& Position, float Tile, int32 Cha
         static_cast<float>(Local.X - X0), static_cast<float>(Local.Y - Y0), static_cast<float>(Local.Z - Z0));
 }
 
-float FSkyCloudField::SampleDensity(const FVector& Position) const
+float FSkyCloudField::SampleDepth(const FVector& Position) const
 {
     if (Shape.IsEmpty() || Position.Z <= 0.0 || Position.Z >= ShapeHeight * VoxelSize)
     {
@@ -258,5 +258,10 @@ float FSkyCloudField::SampleDensity(const FVector& Position) const
     }
     Distance += (0.5f - SampleNoise(Position, BulgeTile, 0)) * Settings.BulgeDepth;
     Distance += (0.5f - SampleNoise(Position, DetailTile, 1)) * Settings.DetailDepth;
-    return FMath::Clamp(-Distance / Settings.EdgeSoftness, 0.f, 1.f);
+    return FMath::Max(-Distance, 0.f);
+}
+
+float FSkyCloudField::SampleDensity(const FVector& Position) const
+{
+    return FMath::Min(SampleDepth(Position) / Settings.EdgeSoftness, 1.f);
 }

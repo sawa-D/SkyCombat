@@ -31,6 +31,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Clouds")
     float GetCloudDensity(const FVector& WorldLocation) const;
 
+    /** How far inside a cloud a world position is: metres from the cloud's surface, 0 in clear air. */
+    UFUNCTION(BlueprintCallable, Category = "Clouds")
+    float GetCloudDepth(const FVector& WorldLocation) const;
+
     /** Builds the clouds again after the settings changed. */
     UFUNCTION(BlueprintCallable, Category = "Clouds")
     void Rebuild();

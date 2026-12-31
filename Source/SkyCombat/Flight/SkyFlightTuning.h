@@ -120,6 +120,28 @@ struct FSkyFlightTuning
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Icing", meta = (ClampMin = "0", UIMin = "0", UIMax = "3"))
     float IceDrag = 0.8f;
 
+    // --- Water on the monitors, from cloud ---
+
+    /** How many drops run over the monitors deep inside cloud. 0 = none, 1 = normal. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", ClampMax = "1.3", UIMin = "0", UIMax = "1.3"))
+    float WaterStrength = 1.f;
+
+    /** How deep (m from the cloud's surface) the first drops appear. Brushing a cloud reaches about 15 m, crossing a small one 80 m. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0", UIMin = "0", UIMax = "600"))
+    float WaterStartDepth = 100.f;
+
+    /** How deep (m) there is the most water. Crossing 1-2 km of cloud reaches about 270 m, more than that 400 m and up. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "1", UIMin = "1", UIMax = "600"))
+    float WaterFullDepth = 300.f;
+
+    /** Seconds deep inside cloud until fully wet. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "10"))
+    float WetTime = 1.5f;
+
+    /** Seconds until dry after leaving the depths of a cloud. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water", meta = (ClampMin = "0.1", UIMin = "0.1", UIMax = "20"))
+    float DryTime = 4.f;
+
     // --- Head motion (cockpit look-ahead / G-sway) ---
 
     /** 0 = no head motion at all (motion-sickness safety). 1 = full effect below. */

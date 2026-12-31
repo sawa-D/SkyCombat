@@ -41,6 +41,9 @@ namespace
     /** The streak pattern repeats after this many spacings, to keep the number small. */
     constexpr float FlowWrap = 1024.f;
 
+    /** How much the airflow at top speed pushes water back over the monitors, compared to gravity. Below 1, so that drops still show which way is down. */
+    constexpr float WaterDrift = 0.4f;
+
     /** Vibration at ShakeStrength 1 in the worst case: noise steps per second, cm and deg. */
     constexpr float ShakeFrequency = 14.f;
     constexpr float ShakeDistance = 0.3f;
@@ -195,6 +198,7 @@ void ASkyFlightPawn::Tick(float DeltaTime)
 
     CloudDensity = Cloudscape ? Cloudscape->GetCloudDensity(GetActorLocation()) : 0.f;
     FlightMovement->UpdateIcing(CloudDensity, DeltaTime);
+    UpdateWater(DeltaTime);
     UpdateCombat(DeltaTime);
     UpdateLook(DeltaTime);
     UpdateHeadMotion(DeltaTime);
@@ -203,6 +207,17 @@ void ASkyFlightPawn::Tick(float DeltaTime)
     UpdateSticks(DeltaTime);
     UpdateMonitors();
     UpdateAudio();
+}
+
+void ASkyFlightPawn::UpdateWater(float DeltaTime)
+{
+    // By depth, not density: density is already full just inside the surface, so brushing a cloud would count as much as crossing it.
+    const FSkyFlightTuning& Tuning = FlightMovement->Tuning;
+    const float Depth = Cloudscape ? Cloudscape->GetCloudDepth(GetActorLocation()) : 0.f;
+    const float Range = FMath::Max(Tuning.WaterFullDepth - Tuning.WaterStartDepth, 1.f);
+    const float Wanted = FMath::Clamp((Depth - Tuning.WaterStartDepth) / Range, 0.f, 1.f);
+    const float Seconds = Wanted > Wetness ? Tuning.WetTime : Tuning.DryTime;
+    Wetness = FMath::FInterpConstantTo(Wetness, Wanted, DeltaTime, 1.f / FMath::Max(Seconds, 0.1f));
 }
 
 float ASkyFlightPawn::GetIce() const
@@ -354,6 +369,7 @@ void ASkyFlightPawn::StartOver()
     FlightMovement->Restart(FlightMovement->Tuning.StartSpeed);
     bTouched = bStopped = bCrashed = false;
     FlightMovement->Icing = 0.f;
+    Wetness = 0.f;
     Combatant->Restore();
     CockpitDamage.Reset();
     Autopilot.Reset();
@@ -402,6 +418,9 @@ void ASkyFlightPawn::UpdateMonitors()
     MonitorMaterial->SetScalarParameterValue(TEXT("Travel"), FlowTravel);
     const FVector Heading = GetActorTransform().InverseTransformVectorNoScale(FlightMovement->Velocity).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
     MonitorMaterial->SetVectorParameterValue(TEXT("Heading"), FLinearColor(Heading));
+    const FVector Down = GetActorTransform().InverseTransformVectorNoScale(FVector::DownVector);
+    MonitorMaterial->SetScalarParameterValue(TEXT("Wet"), Wetness * FlightMovement->Tuning.WaterStrength);
+    MonitorMaterial->SetVectorParameterValue(TEXT("Pull"), FLinearColor(Down - Heading * WaterDrift * FlightMovement->GetSpeedFraction()));
     MonitorMaterial->SetVectorParameterValue(TEXT("HitDirection"), FLinearColor(HitDirection));
     MonitorMaterial->SetScalarParameterValue(TEXT("HitPulse"), HitFlash);
     static const FName PanelNames[FSkyCockpitDamage::MaxMonitors] = { TEXT("Panel0"), TEXT("Panel1"), TEXT("Panel2"), TEXT("Panel3"), TEXT("Panel4"), TEXT("Panel5"), TEXT("Panel6"), TEXT("Panel7") };

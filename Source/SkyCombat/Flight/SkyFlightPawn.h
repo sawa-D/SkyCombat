@@ -165,6 +165,9 @@ private:
 
     void UpdateAudio();
 
+    /** Wets the monitors deep inside cloud and dries them outside. */
+    void UpdateWater(float DeltaTime);
+
     /** Tells the monitor material where the player looks, so that the seams stay fixed to the aircraft. */
     void UpdateMonitors();
 
@@ -224,6 +227,8 @@ private:
 
     /** Thickness of the cloud around the aircraft, 0-1. */
     float CloudDensity = 0.f;
+    /** Water on the monitors, 0-1. */
+    float Wetness = 0.f;
 
     void OnHit(const FVector& From, float Amount);
     void HitSea();

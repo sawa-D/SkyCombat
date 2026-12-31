@@ -68,6 +68,9 @@ public:
     /** Cloud thickness at a position in metres: 0 in clear air, 1 inside a cloud. Same formula as the material. */
     float SampleDensity(const FVector& Position) const;
 
+    /** How far inside a cloud a position in metres is: metres from the cloud's surface, 0 in clear air. */
+    float SampleDepth(const FVector& Position) const;
+
     const TArray<uint8>& GetShape() const { return Shape; }
     /** Two channels per voxel: large bulges, fine bulges. */
     const TArray<uint8>& GetNoise() const { return Noise; }

@@ -70,6 +70,11 @@ void ASkyCloudscape::Rebuild()
     UE_LOG(LogTemp, Log, TEXT("Cloudscape built in %.2f s"), FPlatformTime::Seconds() - Start);
 }
 
+float ASkyCloudscape::GetCloudDepth(const FVector& WorldLocation) const
+{
+    return Field.SampleDepth(WorldLocation / 100.0);
+}
+
 float ASkyCloudscape::GetCloudDensity(const FVector& WorldLocation) const
 {
     return Field.SampleDensity(WorldLocation / 100.0);

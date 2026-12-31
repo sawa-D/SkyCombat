@@ -330,6 +330,63 @@ if (Rush > 0.01)
     Picture = lerp(Picture, 1.0, saturate(0.20 * Rush * Shown * Body * (1.0 - smoothstep(0.4, 1.8, Pixels))));
 }
 
+// Water from cloud. Drops settle on the glass, then run towards the ground, which tells up from down without a horizon.
+if (Wet > 0.01 && Outside > 0.0)
+{
+    const float2 DropCell = float2(7.5, 7.5);
+    const float2 Rad = Angle / 57.29578;
+    const float3 East = float3(-sin(Rad.x), cos(Rad.x), 0.0);
+    const float3 North = float3(-sin(Rad.y) * cos(Rad.x), -sin(Rad.y) * sin(Rad.x), cos(Rad.y));
+    const float2 Fall = float2(dot(Pull, East), dot(Pull, North));
+    const float Slope = min(length(Fall), 1.0);
+    const float2 Way = Fall / max(length(Fall), 0.001);
+    const float2 Base = floor(Angle / DropCell);
+    float Best = 0.0, Streak = 0.0;
+    float2 Inside = 0.0, Lens = 0.0;
+    for (int Item = 0; Item < 9; ++Item)
+    {
+        const float2 Place = Base + float2(Item % 3 - 1, Item / 3 - 1);
+        // 48 cells go once around.
+        const float2 Key = float2(fmod(Place.x + 240.0, 48.0), Place.y + 50.0);
+        const float Clock = Time / (1.6 + 2.4 * N.Hash(Key)) + N.Hash(Key + float2(60.0, 0.0));
+        const float Age = frac(Clock);
+        const float2 Life = Key + floor(Clock) * float2(131.0, 57.0);
+        // Few, small drops at first. They grow in and shrink away as the amount of water changes, instead of popping.
+        const float Amount = saturate((Wet * 0.85 - N.Hash(Life)) * 8.0) * lerp(0.6, 1.0, saturate(Wet));
+        if (Amount <= 0.0) { continue; }
+        const float Size = N.Hash(Life + float2(0.0, 300.0));
+        const float2 Start = (Place + float2(N.Hash(Life + float2(300.0, 0.0)), N.Hash(Life + float2(300.0, 300.0)))) * DropCell;
+        const float2 Offset = (Angle - Start) * float2(cos(Rad.y), 1.0);
+        const float Ran = Slope * (2.5 + 4.0 * Size) * smoothstep(0.3, 1.0, Age);
+        const float Along = dot(Offset, Way);
+        const float Across = dot(Offset, float2(-Way.y, Way.x));
+        const float Radius = (0.28 + 0.42 * Size) * smoothstep(0.0, 0.12, Age) * (1.0 - smoothstep(0.88, 1.0, Age)) * Amount + 0.001;
+        // Longer on the side it comes from.
+        const float2 Local = float2(Across, (Along - Ran) * (Along < Ran ? 0.65 : 1.0)) / Radius;
+        const float Body = saturate((1.0 - length(Local)) * 4.0);
+        if (Body > Best)
+        {
+            Best = Body;
+            Inside = Local;
+            Lens = Offset - Way * Ran;
+        }
+        const float Track = Along > 0.0 && Along < Ran ? Along / Ran : 0.0;
+        Streak = max(Streak, Track * (1.0 - smoothstep(0.25, 0.55, abs(Across) / Radius)) * (1.0 - smoothstep(0.8, 1.0, Age)) * Amount);
+    }
+    Picture = lerp(Picture, Picture * 1.06 + 0.035, Streak);
+    if (Best > 0.0)
+    {
+        // A drop is a small lens: it shows its surroundings upside down, so it is dark on top and bright underneath.
+        const float3 Bent = Dir - (East * Lens.x + North * Lens.y) * (3.5 / 57.29578);
+        const float2 Flat = float2(dot(Bent, Right), -dot(Bent, Up) * ViewSize.x / ViewSize.y) / (max(dot(Bent, Forward), 0.05) * TanHalfFov);
+        const float2 Spot = clamp(Flat * 0.5 + 0.5, 0.002, 0.998);
+        float3 Through = SceneTextureLookup(ViewportUVToSceneTextureUV(Spot, 14), 14, false).rgb * (0.88 + 0.30 * Inside.y);
+        const float2 Glint = Inside - float2(-0.25, -0.40);
+        Through += 0.30 * exp(-dot(Glint, Glint) * 14.0);
+        Picture = lerp(Picture, Through, Best);
+    }
+}
+
 float3 Color = Picture * (1.0 - 0.22 * Seam * Outside);
 Color = lerp(Color, float3(0.80, 0.87, 0.93) * (0.70 + 0.40 * Crystal), Frost * 0.88 * Outside);
 if (State > 1.0)
@@ -372,6 +429,9 @@ def build_monitors():
     inputs['Flow'] = (scalar(m, 'Flow', 0.0, -900, 1850), '')
     inputs['Travel'] = (scalar(m, 'Travel', 0.0, -900, 1950), '')
     inputs['Heading'] = (node(m, unreal.MaterialExpressionVectorParameter, -900, 2050, parameter_name='Heading', default_value=unreal.LinearColor(1, 0, 0, 0)), '')
+    # Set from the cloud around the aircraft: amount of water, and which way it runs in the aircraft's axes.
+    inputs['Wet'] = (scalar(m, 'Wet', 0.0, -900, 2250), '')
+    inputs['Pull'] = (node(m, unreal.MaterialExpressionVectorParameter, -900, 2350, parameter_name='Pull', default_value=unreal.LinearColor(0, 0, -1, 0)), '')
     # FSkyCockpitDamage: column, row, state (0-1 disturbed, 1-2 going dark).
     for index in range(8):
         inputs[f'Panel{index}'] = (node(m, unreal.MaterialExpressionVectorParameter, -1200, index * 200, parameter_name=f'Panel{index}', default_value=unreal.LinearColor(99, 99, 0, 0)), '')
