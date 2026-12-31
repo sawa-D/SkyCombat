@@ -34,6 +34,8 @@ public:
     void PlayBoom(float Strength) { Boom.store(FMath::Max(Boom.load(), Strength)); }
     void PlayHit() { Hit.store(1.f); }
     void PlayLaunch() { Launch.store(1.f); }
+    /** Crackle of something electrical breaking. */
+    void PlaySpark() { Spark.store(1.f); }
 
 protected:
     virtual bool Init(int32& SampleRate) override;
@@ -45,6 +47,7 @@ private:
     std::atomic<float> Boom{ 0.f };
     std::atomic<float> Hit{ 0.f };
     std::atomic<float> Launch{ 0.f };
+    std::atomic<float> Spark{ 0.f };
 
     // Audio thread only.
     float Rate = 48000.f;
@@ -53,5 +56,5 @@ private:
     float SmoothSpeed = 0.f, SmoothThrottle = 0.f, SmoothLoad = 0.f, SmoothCloud = 0.f;
     float WindLow = 0.f, WindBand = 0.f, EngineLow = 0.f, BoomLow = 0.f, GunLow = 0.f, LaunchLow = 0.f;
     float EnginePhase = 0.f, TonePhase = 0.f, HitPhase = 0.f;
-    float GunPhase = 0.f, GunLevel = 0.f, BoomLevel = 0.f, HitLevel = 0.f, LaunchLevel = 0.f, ToneLevel = 0.f;
+    float GunPhase = 0.f, GunLevel = 0.f, BoomLevel = 0.f, HitLevel = 0.f, LaunchLevel = 0.f, SparkLevel = 0.f, SparkBurst = 0.f, ToneLevel = 0.f;
 };

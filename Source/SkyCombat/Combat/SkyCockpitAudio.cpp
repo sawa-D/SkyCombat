@@ -34,6 +34,9 @@ int32 USkyCockpitAudio::OnGenerateAudio(float* OutAudio, int32 NumSamples)
     HitLevel = FMath::Max(HitLevel, Hit.exchange(0.f));
     LaunchLevel = FMath::Max(LaunchLevel, Launch.exchange(0.f));
 
+    SparkLevel = FMath::Max(SparkLevel, Spark.exchange(0.f));
+    const float SparkDecay = FMath::Exp(-Step * 1.9f), BurstDecay = FMath::Exp(-Step * 260.f);
+
     const float Glide = 1.f - FMath::Exp(-Step * 5.f);
     const float BoomDecay = FMath::Exp(-Step * 2.6f), HitDecay = FMath::Exp(-Step * 9.f), LaunchDecay = FMath::Exp(-Step * 2.2f), GunDecay = FMath::Exp(-Step * 55.f);
     // One-pole low-pass amount for a cutoff frequency.
@@ -87,6 +90,18 @@ int32 USkyCockpitAudio::OnGenerateAudio(float* OutAudio, int32 NumSamples)
         HitPhase = FMath::Frac(HitPhase + 170.f * Step);
         Out += (FMath::Sin(HitPhase * UE_TWO_PI) * 0.5f + Random() * 0.35f) * HitLevel * 0.8f;
         HitLevel *= HitDecay;
+
+        // Short bursts of noise at random moments, over a mains buzz.
+        if (SparkLevel > 0.001f)
+        {
+            if (FMath::Abs(Random()) > 1.f - 90.f * Step)
+            {
+                SparkBurst = 1.f;
+            }
+            Out += (Random() * SparkBurst * 0.5f + (FMath::Frac(Time * 100.0) < 0.5 ? 0.035f : -0.035f)) * SparkLevel;
+            SparkBurst *= BurstDecay;
+            SparkLevel *= SparkDecay;
+        }
 
         // One tone at a time, the most urgent first.
         float Pitch = 0.f, Level = 0.f;

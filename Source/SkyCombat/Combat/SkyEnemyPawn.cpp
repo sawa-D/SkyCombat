@@ -12,6 +12,12 @@ namespace
 {
     /** Drawn larger than life, so that it can be made out at fighting distance. */
     constexpr double BodyScale = 1.5;
+
+    // Speed (cm/s) and thrust close to the player, and far away.
+    constexpr float NormalMaxSpeed = 29000.f;
+    constexpr float NormalEnginePower = 9400.f;
+    constexpr float CatchUpMaxSpeed = 42000.f;
+    constexpr float CatchUpEnginePower = 21000.f;
 }
 
 ASkyEnemyPawn::ASkyEnemyPawn()
@@ -33,15 +39,18 @@ ASkyEnemyPawn::ASkyEnemyPawn()
     // A little slower and wider in turns than the player, so that it can be chased down.
     FSkyFlightTuning& Tuning = FlightMovement->Tuning;
     Tuning.MinSpeed = 9000.f;
-    Tuning.MaxSpeed = 29000.f;
-    Tuning.EnginePower = 9400.f;
+    Tuning.MaxSpeed = NormalMaxSpeed;
+    Tuning.EnginePower = NormalEnginePower;
     Tuning.AssistedTurnRate = 36.f;
     Tuning.AssistedBankAngle = 68.f;
     Tuning.MaxPitchRate = 40.f;
+    Tuning.PitchBuildTime = 0.f;
+    Tuning.PitchStopBoost = 1.f;
+    Tuning.FullLoadTurnRate = 40.f;
 
     Combatant = CreateDefaultSubobject<USkyCombatantComponent>(TEXT("Combatant"));
     Combatant->GunSpread = 0.6f;
-    Combatant->LockTime = 1.8f;
+    Combatant->LockTime = 1.5f;
 }
 
 UPawnMovementComponent* ASkyEnemyPawn::GetMovementComponent() const
@@ -119,6 +128,12 @@ void ASkyEnemyPawn::Tick(float DeltaTime)
         Arrive();
     }
     bPlayerWasDown = bPlayerDown;
+
+    // Far away it gets extra speed, so that running in a straight line does not end the fight.
+    const double Gap = Foe ? FVector::Dist(Foe->GetLocation(), GetActorLocation()) : 0.0;
+    const float CatchUp = FMath::GetMappedRangeValueClamped(FVector2D(120000.0, 300000.0), FVector2D(0.0, 1.0), Gap);
+    FlightMovement->Tuning.MaxSpeed = FMath::Lerp(NormalMaxSpeed, CatchUpMaxSpeed, CatchUp);
+    FlightMovement->Tuning.EnginePower = FMath::Lerp(NormalEnginePower, CatchUpEnginePower, CatchUp);
 
     if (DownTime >= 0.f)
     {

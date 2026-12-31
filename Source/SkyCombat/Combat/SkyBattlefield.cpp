@@ -302,7 +302,7 @@ void ASkyBattlefield::UpdateBullets(float DeltaTime)
             if (ClosestApproach(Bullet.Location - Other->GetLocation(), Motion - Other->GetVelocity() * DeltaTime) < BulletHitRadius)
             {
                 AddGlow(Other->GetLocation() + FMath::VRand() * 300.0, Other->GetVelocity(), 250.f, 60.f, 0.18f, FVector3f(50.f, 28.f, 8.f));
-                Other->TakeBullet();
+                Other->TakeBullet(-Motion.GetSafeNormal());
                 bDone = true;
             }
         }
@@ -379,7 +379,7 @@ void ASkyBattlefield::UpdateMissiles(float DeltaTime)
             if (ClosestApproach(Missile.Location - Other->GetLocation(), Motion - Other->GetVelocity() * DeltaTime) < MissileHitRadius)
             {
                 Explode(Other->GetLocation(), Other->GetVelocity(), 1600.f);
-                Other->TakeMissile();
+                Other->TakeMissile(-Motion.GetSafeNormal());
                 bDone = true;
             }
         }

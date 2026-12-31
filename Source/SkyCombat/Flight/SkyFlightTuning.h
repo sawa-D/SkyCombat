@@ -40,7 +40,19 @@ struct FSkyFlightTuning
 
     /** Max pitch rate (deg/s). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "360"))
-    float MaxPitchRate = 60.f;
+    float MaxPitchRate = 40.f;
+
+    /** Share of the pitch rate available the moment the control is pushed, so that short taps are small corrections. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0.05", ClampMax = "1", UIMin = "0.05", UIMax = "1"))
+    float PitchStart = 0.6f;
+
+    /** Seconds of holding the control until the full pitch rate is available. 0 = at once. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "2"))
+    float PitchBuildTime = 0.5f;
+
+    /** How much quicker pitching stops after letting go than it starts. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "1", UIMin = "1", UIMax = "5"))
+    float PitchStopBoost = 1.5f;
 
     /** Max roll rate (deg/s). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "720"))
@@ -131,4 +143,8 @@ struct FSkyFlightTuning
     /** Turn load (0-1, see GetTurnLoad) at which the edges start to darken. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "0", ClampMax = "0.95", UIMin = "0", UIMax = "0.95"))
     float TurnVignetteThreshold = 0.45f;
+
+    /** Turn rate (deg/s) at MaxSpeed that counts as the hardest possible turn, see GetTurnLoad. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpeedFeel", meta = (ClampMin = "1", UIMin = "1", UIMax = "120"))
+    float FullLoadTurnRate = 60.f;
 };

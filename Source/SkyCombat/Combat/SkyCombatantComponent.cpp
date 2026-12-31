@@ -178,21 +178,21 @@ bool USkyCombatantComponent::FireMissile()
     return true;
 }
 
-void USkyCombatantComponent::TakeBullet()
+void USkyCombatantComponent::TakeBullet(const FVector& From)
 {
     if (BulletCooldownLeft <= 0.f)
     {
         BulletCooldownLeft = BulletHitCooldown;
-        Damage(BulletDamage);
+        Damage(BulletDamage, From);
     }
 }
 
-void USkyCombatantComponent::TakeMissile()
+void USkyCombatantComponent::TakeMissile(const FVector& From)
 {
-    Damage(MissileDamage);
+    Damage(MissileDamage, From);
 }
 
-void USkyCombatantComponent::Damage(float Amount)
+void USkyCombatantComponent::Damage(float Amount, const FVector& From)
 {
     if (IsDown())
     {
@@ -202,6 +202,7 @@ void USkyCombatantComponent::Damage(float Amount)
     Health = FMath::Max(0.f, Health - Amount);
     UE_LOG(LogSkyCombat, Log, TEXT("%s hit for %.0f, %.0f left, %.0f m apart"), *GetOwner()->GetClass()->GetName(), Amount, Health,
         Target.IsValid() ? FVector::Dist(GetLocation(), Target->GetLocation()) / 100.0 : 0.0);
+    OnHit.Broadcast(From, Amount);
     if (IsDown())
     {
         Lock = 0.f;

@@ -103,14 +103,17 @@ public:
     /** Where to point the gun so that bullets fired now meet the target. */
     FVector GetLeadPoint() const;
 
-    void TakeBullet();
-    void TakeMissile();
+    /** From points at where the shot came from. */
+    void TakeBullet(const FVector& From);
+    void TakeMissile(const FVector& From);
 
     /** Counts hits, so that others can react to new ones. */
     int32 HitsTaken = 0;
     int32 MissilesFired = 0;
 
     FSimpleMulticastDelegate OnDown;
+    /** Direction the shot came from (world), and health lost. */
+    TMulticastDelegate<void(const FVector&, float)> OnHit;
 
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -119,7 +122,7 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-    void Damage(float Amount);
+    void Damage(float Amount, const FVector& From);
     void UpdateGun(float DeltaTime);
 
     UPROPERTY(Transient)

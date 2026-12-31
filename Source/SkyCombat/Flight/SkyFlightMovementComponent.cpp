@@ -49,7 +49,12 @@ void USkyFlightMovementComponent::UpdateAngularVelocity(float DeltaTime)
 {
     const float Authority = GetControlAuthority();
     const float Response = Tuning.ControlResponsiveness * FMath::Lerp(1.f, 0.35f, Icing * Tuning.IceControlLoss);
-    const float PitchTarget = PitchInput * Tuning.MaxPitchRate * Authority;
+    // The longer the control is held the same way, the more of the pitch rate it gets.
+    PitchHeldTime = PitchInput * PitchHeldInput > 0.f ? PitchHeldTime + DeltaTime : 0.f;
+    PitchHeldInput = PitchInput;
+    const float PitchLimit = Tuning.PitchBuildTime > 0.f ? FMath::Lerp(Tuning.PitchStart, 1.f, FMath::Min(PitchHeldTime / Tuning.PitchBuildTime, 1.f)) : 1.f;
+    const float PitchResponse = Response * (PitchInput == 0.f ? Tuning.PitchStopBoost : 1.f);
+    const float PitchTarget = FMath::Clamp(PitchInput, -PitchLimit, PitchLimit) * Tuning.MaxPitchRate * Authority;
     const float YawTarget = YawInput * Tuning.MaxYawRate * Authority;
     FRotator& Rates = CurrentAngularVelocity;
 
@@ -75,7 +80,7 @@ void USkyFlightMovementComponent::UpdateAngularVelocity(float DeltaTime)
     // Rates are interpolated separately because RInterpTo would wrap beyond 180 deg/s.
     if (!bTurnAssist)
     {
-        Rates.Pitch = FMath::FInterpTo(Rates.Pitch, PitchTarget, DeltaTime, Response);
+        Rates.Pitch = FMath::FInterpTo(Rates.Pitch, PitchTarget, DeltaTime, PitchResponse);
         Rates.Yaw = FMath::FInterpTo(Rates.Yaw, YawTarget, DeltaTime, Response);
         Rates.Roll = FMath::FInterpTo(Rates.Roll, RollInput * Tuning.MaxRollRate * Authority, DeltaTime, Response);
         return;
@@ -87,7 +92,7 @@ void USkyFlightMovementComponent::UpdateAngularVelocity(float DeltaTime)
 
     // Smooth the turn and climb as seen against the horizon, then convert with the current bank.
     // Smoothing the body rates instead would lag behind the bank and make turns lose height.
-    ClimbRate = FMath::FInterpTo(ClimbRate, PitchTarget, DeltaTime, Response);
+    ClimbRate = FMath::FInterpTo(ClimbRate, PitchTarget, DeltaTime, PitchResponse);
     TurnRate = FMath::FInterpTo(TurnRate, (TurnInput * Tuning.AssistedTurnRate * Authority + YawTarget) * Weight, DeltaTime, Response);
     Rates.Pitch = ClimbRate * BankCos * Upright + TurnRate * BankSin;
     Rates.Yaw = -ClimbRate * BankSin * Upright + TurnRate * BankCos;
@@ -136,7 +141,7 @@ float USkyFlightMovementComponent::GetTurnLoad() const
 {
     // Turning acceleration is turn rate times speed; rolling does not bend the flight path.
     const float Rate = FMath::Sqrt(FMath::Square(CurrentAngularVelocity.Pitch) + FMath::Square(CurrentAngularVelocity.Yaw));
-    const float MaxLoad = Tuning.MaxPitchRate * Tuning.MaxSpeed;
+    const float MaxLoad = Tuning.FullLoadTurnRate * Tuning.MaxSpeed;
     return MaxLoad > 0.f ? FMath::Clamp(Rate * ForwardSpeed / MaxLoad, 0.f, 1.f) : 0.f;
 }
 

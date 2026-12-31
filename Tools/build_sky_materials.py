@@ -251,8 +251,61 @@ const float Needles = max(N.Layers(Turned * float2(0.5, 4.0) + 300.0, 3), N.Laye
 const float Crystal = Soft * 0.55 + Needles * 0.55;
 const float Reach = Ice * 17.0;
 const float Frost = saturate((Reach - Near + (Crystal - 0.5) * 16.0 * saturate(Ice * 4.0)) / (5.0 + Reach * 0.7)) * saturate(Ice * 3.0);
-float3 Color = Scene.rgb * (1.0 - 0.22 * Seam * Outside);
+
+// Damage. Column 4 is straight behind, on both sides of the wrap.
+float2 At = floor(Angle / Panel + 0.5);
+At.x = At.x < -3.5 ? 4.0 : At.x;
+const float3 Panels[8] = { Panel0, Panel1, Panel2, Panel3, Panel4, Panel5, Panel6, Panel7 };
+float State = 0.0;
+for (int Index = 0; Index < 8; ++Index)
+{
+    if (abs(Panels[Index].x - At.x) + abs(Panels[Index].y - At.y) < 0.5) { State = Panels[Index].z; }
+}
+const float2 Id = At + 20.0;
+const float Tick = floor(Time * 18.0);
+// Lasting trouble comes in fits; a fresh hit shakes every picture on that side.
+const float Fit = smoothstep(0.35, 0.75, N.Value(float2(Time * 1.7 + Id.x * 7.0, Id.y * 13.0)));
+float Trouble = State >= 1.0 ? 1.0 : State * (0.25 + 0.75 * Fit);
+Trouble = max(Trouble, HitPulse * HitPulse * (0.2 + 0.8 * smoothstep(-0.2, 0.8, dot(Dir, HitDirection)))) * Outside;
+float3 Picture = Scene.rgb;
+if (Trouble > 0.01)
+{
+    // Bands of the picture slip sideways, colours come apart.
+    const float Band = floor(Cell.y * 26.0);
+    const float Slip = N.Hash(float2(Band + Id.x * 31.0, Tick + Id.y * 17.0));
+    const float Coarse = N.Hash(float2(floor(Cell.y * 5.0) + Id.x * 11.0, floor(Tick / 3.0) + Id.y));
+    const float Shift = ((Slip - 0.5) * step(1.0 - 0.55 * Trouble, Slip) + (Coarse - 0.5) * step(1.0 - 0.35 * Trouble, Coarse)) * 0.10 * Trouble;
+    const float Split = 0.004 * Trouble;
+    const float2 Middle = clamp(UV + float2(Shift, 0.0), 0.002, 0.998);
+    Picture.r = SceneTextureLookup(ViewportUVToSceneTextureUV(clamp(Middle + float2(Split, 0.0), 0.002, 0.998), 14), 14, false).r;
+    Picture.g = SceneTextureLookup(ViewportUVToSceneTextureUV(Middle, 14), 14, false).g;
+    Picture.b = SceneTextureLookup(ViewportUVToSceneTextureUV(clamp(Middle - float2(Split, 0.0), 0.002, 0.998), 14), 14, false).b;
+    const float Lines = 0.5 + 0.5 * sin(Cell.y * 900.0);
+    Picture *= 1.0 - 0.30 * Trouble * Lines;
+    const float Grain = N.Hash(floor(UV * ViewSize / 2.0) + Tick * 61.0);
+    Picture = lerp(Picture, Grain * 0.55, 0.35 * Trouble * Trouble);
+    // Whole-picture dropouts just before it fails.
+    Picture *= State >= 1.0 && N.Hash(float2(Tick, Id.x + Id.y * 9.0)) > 0.62 ? 0.15 : 1.0;
+}
+
+float3 Color = Picture * (1.0 - 0.22 * Seam * Outside);
 Color = lerp(Color, float3(0.80, 0.87, 0.93) * (0.70 + 0.40 * Crystal), Frost * 0.88 * Outside);
+if (State > 1.0)
+{
+    // Dead glass: almost black, a little lighter at the rim, with cracks running out from where it was hit.
+    const float2 Spot = (Cell - 0.5 + float2(0.2 * sign(At.x), 0.0) - (float2(N.Hash(Id), N.Hash(Id + 50.0)) - 0.5) * 0.4) * Panel;
+    const float Away = length(Spot);
+    const float Turn = atan2(Spot.y, Spot.x) / 6.28318 * 13.0 + (N.Value(Spot * 0.22 + 30.0) - 0.5) * 0.7 + (N.Value(Spot * 1.3 + 70.0) - 0.5) * 0.9 / (2.0 + Away);
+    const float Ray = abs(frac(Turn) - 0.5) * Away * 0.48;
+    const float Length = 5.0 + 15.0 * N.Hash(float2(floor(Turn) + 40.0, Id.x));
+    const float Crack = (1.0 - smoothstep(0.5, 1.7, Ray / DegreesPerPixel)) * saturate((Length - Away) / 4.0);
+    const float Rim = exp(-Near * 0.9);
+    float3 Dead = float3(0.055, 0.062, 0.072) * (0.6 + 0.8 * Soft) + float3(0.10, 0.115, 0.13) * Rim;
+    Dead += float3(0.34, 0.38, 0.42) * Crack;
+    // A faint flash now and then, so that it reads as a broken screen.
+    Dead += float3(0.12, 0.16, 0.18) * step(0.975, N.Hash(float2(Tick, Id.x * 3.0 + Id.y))) * step(0.6, N.Hash(float2(floor(Cell.y * 60.0), Tick)));
+    Color = lerp(Color, Dead, saturate(State - 1.0) * Outside);
+}
 return Color;
 '''
 
@@ -270,6 +323,12 @@ def build_monitors():
         inputs[name] = (node(m, unreal.MaterialExpressionVectorParameter, -900, 650 + index * 200, parameter_name=name, default_value=unreal.LinearColor(*value, 0)), '')
     inputs['TanHalfFov'] = (scalar(m, 'TanHalfFov', 1.19, -900, 1250), '')
     inputs['Ice'] = (scalar(m, 'Ice', 0.0, -900, 1350), '')
+    inputs['Time'] = (node(m, unreal.MaterialExpressionTime, -900, 1450), '')
+    inputs['HitPulse'] = (scalar(m, 'HitPulse', 0.0, -900, 1550), '')
+    inputs['HitDirection'] = (node(m, unreal.MaterialExpressionVectorParameter, -900, 1650, parameter_name='HitDirection', default_value=unreal.LinearColor(1, 0, 0, 0)), '')
+    # FSkyCockpitDamage: column, row, state (0-1 disturbed, 1-2 going dark).
+    for index in range(8):
+        inputs[f'Panel{index}'] = (node(m, unreal.MaterialExpressionVectorParameter, -1200, index * 200, parameter_name=f'Panel{index}', default_value=unreal.LinearColor(99, 99, 0, 0)), '')
     output = custom(m, MONITOR_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs, -400, 200)
     LIB.connect_material_property(output, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     LIB.recompile_material(m)

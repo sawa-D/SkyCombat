@@ -51,6 +51,12 @@ void FSkyPilot::Fly(float DeltaTime, USkyFlightMovementComponent& Movement, USky
         LastSeen = Foe->GetLocation();
         SinceSeen = 0.f;
     }
+    // Radar: only thick cloud around the other aircraft hides it. Cloud in between just spoils the shot.
+    const bool bOnRadar = Foe && !Foe->IsHidden();
+    if (bOnRadar)
+    {
+        LastSeen = Foe->GetLocation();
+    }
 
     ChooseState(Movement, Self, Battlefield);
 
@@ -69,14 +75,15 @@ void FSkyPilot::Fly(float DeltaTime, USkyFlightMovementComponent& Movement, USky
         break;
     }
     case EState::Search:
-        if (StateTime < 0.05f || FVector::DistSquared(Location, Goal) < FMath::Square(60000.0) || StateTime > 14.f)
+        if (StateTime < 0.05f || FVector::DistSquared(Location, Goal) < FMath::Square(60000.0) || StateTime > (bOnRadar ? 2.f : 10.f))
         {
-            // Roughly where the other aircraft is, but not exactly.
-            Goal = LastSeen + FMath::VRand().GetSafeNormal2D() * FMath::FRandRange(20000.f, 160000.f);
+            // Straight for it while the radar shows it; otherwise around the last known place.
+            Goal = LastSeen + FMath::VRand().GetSafeNormal2D() * (bOnRadar ? FMath::FRandRange(0.f, 25000.f) : FMath::FRandRange(20000.f, 160000.f));
             Goal.Z = FMath::Clamp(LastSeen.Z + FMath::FRandRange(-40000.f, 40000.f), LowestAltitude * 1.4, HighestAltitude * 0.85);
             StateTime = 0.05f;
         }
         Direction = Goal - Location;
+        Throttle = FVector::DistSquared(Location, LastSeen) > FMath::Square(150000.0) ? 1.f : 0.8f;
         break;
     case EState::Evade:
         Throttle = bBraking && StateTime < 2.5f ? 0.f : 1.f;
@@ -158,7 +165,7 @@ void FSkyPilot::ChooseState(const USkyFlightMovementComponent& Movement, const U
         const bool bOver = bSafe || (StateTime > EvadeTime && !bMissileNear);
         if (bOver)
         {
-            NextEvade = FMath::FRandRange(3.f, 6.f);
+            NextEvade = FMath::FRandRange(5.f, 9.f);
             Enter(Self.SeesTarget() ? EState::Chase : EState::Search);
         }
         return;

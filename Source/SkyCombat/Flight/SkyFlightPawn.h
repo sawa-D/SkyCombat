@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "../Combat/SkyPilot.h"
+#include "SkyCockpitDamage.h"
 #include "SkyFlightPawn.generated.h"
 
 class UCameraComponent;
@@ -67,6 +68,18 @@ public:
     /** State of the fight in one line, for test scripts. */
     UFUNCTION(BlueprintCallable, Category = "Combat")
     FString GetCombatReport() const;
+
+    const FSkyCockpitDamage& GetCockpitDamage() const { return CockpitDamage; }
+
+    /** Whether the player can tell where the enemy is: on a working monitor and not behind cloud, or on the radar. */
+    bool KnowsEnemyLocation() const;
+
+    /** The monitor showing this place is dark. */
+    bool IsBehindDarkMonitor(const FVector& Location) const;
+
+    /** A bullet from the given direction (deg, 0 is ahead, 90 right), for testing. */
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    void TestHit(float Bearing, float Elevation);
 
     /** Fades from 1 to 0 after being hit. */
     float GetHitFlash() const { return HitFlash; }
@@ -191,6 +204,12 @@ private:
 
     /** Thickness of the cloud around the aircraft, 0-1. */
     float CloudDensity = 0.f;
+
+    void OnHit(const FVector& From, float Amount);
+
+    FSkyCockpitDamage CockpitDamage;
+    /** Where the last hit came from, in the aircraft's axes. */
+    FVector HitDirection = FVector::ForwardVector;
 
     FTransform StartTransform;
     /** Seconds since being shot down; negative while flying. */

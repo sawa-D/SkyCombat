@@ -80,7 +80,7 @@ ASkyFlightPawn::ASkyFlightPawn()
     FlightMovement->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
 
     Combatant = CreateDefaultSubobject<USkyCombatantComponent>(TEXT("Combatant"));
-    // Six hits and it is over. A burst counts as one hit.
+    // Every hit breaks one thing in the cockpit; the one after the fifth brings the aircraft down. A burst counts as one hit.
     Combatant->MaxHealth = 6.f;
     Combatant->BulletDamage = 1.f;
     Combatant->MissileDamage = 2.f;
@@ -153,6 +153,7 @@ void ASkyFlightPawn::BeginPlay()
 
     Battlefield = ASkyBattlefield::Get(GetWorld());
     StartTransform = GetActorTransform();
+    Combatant->OnHit.AddUObject(this, &ASkyFlightPawn::OnHit);
     Autopilot.Skill.PeaceTime = 3.f;
     Autopilot.Skill.MissileInterval = 5.f;
 
@@ -207,8 +208,37 @@ float ASkyFlightPawn::GetIce() const
     return FlightMovement->Icing;
 }
 
+void ASkyFlightPawn::OnHit(const FVector& From, float Amount)
+{
+    HitDirection = GetActorTransform().InverseTransformVectorNoScale(From);
+    CockpitDamage.Strike(HitDirection, FMath::RoundToInt(Amount));
+    Audio->PlaySpark();
+}
+
+void ASkyFlightPawn::TestHit(float Bearing, float Elevation)
+{
+    Combatant->TakeBullet(GetActorTransform().TransformVectorNoScale(FRotator(Elevation, Bearing, 0.f).Vector()));
+}
+
+bool ASkyFlightPawn::IsBehindDarkMonitor(const FVector& Location) const
+{
+    return CockpitDamage.IsDark(GetActorTransform().InverseTransformVectorNoScale(Location - Camera->GetComponentLocation()));
+}
+
+bool ASkyFlightPawn::KnowsEnemyLocation() const
+{
+    const USkyCombatantComponent* Enemy = Combatant->GetTarget();
+    if (!Enemy || Enemy->IsDown())
+    {
+        return false;
+    }
+    return (CockpitDamage.IsWorking(ESkyInstrument::Radar) && !Enemy->IsHidden())
+        || (Combatant->SeesTarget() && !IsBehindDarkMonitor(Enemy->GetLocation()));
+}
+
 void ASkyFlightPawn::UpdateCombat(float DeltaTime)
 {
+    CockpitDamage.Tick(DeltaTime);
     HitFlash = FMath::Max(0.f, HitFlash - DeltaTime * 1.6f);
     if (Combatant->HitsTaken != HitsSeen)
     {
@@ -277,7 +307,7 @@ FString ASkyFlightPawn::GetCombatReport() const
             One.SeesTarget(), One.IsHidden(), One.GetLock(), Off, Ice, One.GetVelocity().Size() / 100.0);
     };
     const USkyFlightMovementComponent* EnemyMovement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
-    return FString::Printf(TEXT("kills=%d | ME %s | FOE %s"), EnemyPawn->TimesDowned, *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing));
+    return FString::Printf(TEXT("kills=%d | ME %s | FOE %s | %s"), EnemyPawn->TimesDowned, *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport());
 }
 
 void ASkyFlightPawn::StartOver()
@@ -294,6 +324,7 @@ void ASkyFlightPawn::StartOver()
     FlightMovement->SetRollInput(0.f);
     FlightMovement->Icing = 0.f;
     Combatant->Restore();
+    CockpitDamage.Reset();
     Autopilot.Reset();
 }
 
@@ -314,7 +345,7 @@ void ASkyFlightPawn::UpdateAudio()
     {
         const USkyCombatantComponent* Enemy = Combatant->GetTarget();
         const bool bLockedOn = Enemy && Enemy->GetLock() > 0.4f && !Combatant->IsDown();
-        Audio->Warning = Battlefield->FindThreat(Combatant) ? 2 : bLockedOn ? 1 : 0;
+        Audio->Warning = !CockpitDamage.IsWorking(ESkyInstrument::Warning) ? 0 : Battlefield->FindThreat(Combatant) ? 2 : bLockedOn ? 1 : 0;
         if (Battlefield->Explosions != ExplosionsSeen)
         {
             ExplosionsSeen = Battlefield->Explosions;
@@ -336,6 +367,16 @@ void ASkyFlightPawn::UpdateMonitors()
     MonitorMaterial->SetVectorParameterValue(TEXT("Up"), FLinearColor(FVector(View.GetUpVector())));
     MonitorMaterial->SetScalarParameterValue(TEXT("TanHalfFov"), GetTanHalfFov(Cast<APlayerController>(Controller)));
     MonitorMaterial->SetScalarParameterValue(TEXT("Ice"), FlightMovement->Icing);
+    MonitorMaterial->SetVectorParameterValue(TEXT("HitDirection"), FLinearColor(HitDirection));
+    MonitorMaterial->SetScalarParameterValue(TEXT("HitPulse"), HitFlash);
+    static const FName PanelNames[FSkyCockpitDamage::MaxMonitors] = { TEXT("Panel0"), TEXT("Panel1"), TEXT("Panel2"), TEXT("Panel3"), TEXT("Panel4"), TEXT("Panel5"), TEXT("Panel6"), TEXT("Panel7") };
+    const TArray<FSkyMonitor>& Damaged = CockpitDamage.GetMonitors();
+    for (int32 Index = 0; Index < FSkyCockpitDamage::MaxMonitors; ++Index)
+    {
+        // Column, row, state.
+        const FLinearColor Value = Damaged.IsValidIndex(Index) ? FLinearColor(Damaged[Index].Column, Damaged[Index].Row, CockpitDamage.GetMonitorState(Damaged[Index])) : FLinearColor(99.f, 99.f, 0.f);
+        MonitorMaterial->SetVectorParameterValue(PanelNames[Index], Value);
+    }
 }
 
 void ASkyFlightPawn::UpdateLook(float DeltaTime)
@@ -345,7 +386,7 @@ void ASkyFlightPawn::UpdateLook(float DeltaTime)
     const float PitchDelta = GetInputValue(StickLookPitchAction) * StickLookRate * DeltaTime + GetInputValue(MouseLookPitchAction) * MouseLookSensitivity;
 
     const USkyCombatantComponent* Enemy = Combatant->GetTarget();
-    if (GetInputValue(TrackAction) > 0.5f && Enemy && !Enemy->IsDown() && !Enemy->IsHidden())
+    if (GetInputValue(TrackAction) > 0.5f && KnowsEnemyLocation())
     {
         bTracking = true;
         const FRotator Wanted = GetActorTransform().InverseTransformVectorNoScale(Enemy->GetLocation() - Camera->GetComponentLocation()).Rotation();

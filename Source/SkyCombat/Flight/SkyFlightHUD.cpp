@@ -76,15 +76,19 @@ void ASkyFlightHUD::DrawHUD()
     const float CenterX = Canvas->ClipX * 0.5f;
     const float CenterY = Canvas->ClipY * 0.5f;
 
+    const ASkyFlightPawn* FlightPawn = Cast<ASkyFlightPawn>(Pawn);
     DrawAttitude(*Pawn, Scale);
 
     // cm/s to km/h, and cm to m above world Z = 0.
-    DrawReadout(FMath::RoundToInt(Movement->ForwardSpeed * 0.036f), TEXT("KM/H"), CenterX - ReadoutOffsetX * Scale, CenterY, true, Scale);
-    DrawReadout(FMath::RoundToInt(Pawn->GetActorLocation().Z * 0.01), TEXT("M"), CenterX + ReadoutOffsetX * Scale, CenterY, false, Scale);
+    if (!FlightPawn || FlightPawn->GetCockpitDamage().Shows(ESkyInstrument::Sight))
+    {
+        DrawReadout(FMath::RoundToInt(Movement->ForwardSpeed * 0.036f), TEXT("KM/H"), CenterX - ReadoutOffsetX * Scale, CenterY, true, Scale);
+        DrawReadout(FMath::RoundToInt(Pawn->GetActorLocation().Z * 0.01), TEXT("M"), CenterX + ReadoutOffsetX * Scale, CenterY, false, Scale);
+    }
 
     const FVector2D Radar(CenterX, Canvas->ClipY - RadarFromBottom * Scale);
     DrawRadar(*Pawn, Radar, Scale);
-    if (const ASkyFlightPawn* FlightPawn = Cast<ASkyFlightPawn>(Pawn))
+    if (FlightPawn)
     {
         DrawIceGauge(FlightPawn->GetIce(), CenterX - (RadarRadius + 32.f) * Scale, Radar.Y, Scale);
         DrawCombat(*FlightPawn, Radar, Scale);
@@ -103,7 +107,7 @@ void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Rada
     // A hit washes the picture red for a moment.
     if (Pawn.GetHitFlash() > 0.f || Self->IsDown())
     {
-        const float Amount = Self->IsDown() ? 0.35f : 0.3f * Pawn.GetHitFlash();
+        const float Amount = Self->IsDown() ? 0.35f : 0.18f * Pawn.GetHitFlash();
         TArray<FCanvasUVTri> Screen;
         AddQuad(Screen, FVector2D(0.0, 0.0), FVector2D(Canvas->ClipX, 0.0), FVector2D(Canvas->ClipX, Canvas->ClipY), FVector2D(0.0, Canvas->ClipY));
         DrawShape(Screen, FLinearColor(0.6f, 0.02f, 0.01f, Amount));
@@ -112,15 +116,16 @@ void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Rada
     DrawTarget(Pawn, Scale);
 
     // Radar: the enemy unless cloud hides it, and missiles on their way here.
+    const bool bRadar = Pawn.GetCockpitDamage().Shows(ESkyInstrument::Radar);
     LineColor = HudRed;
     const USkyCombatantComponent* Enemy = Self->GetTarget();
-    if (Enemy && !Enemy->IsDown() && !Enemy->IsHidden())
+    if (bRadar && Enemy && !Enemy->IsDown() && !Enemy->IsHidden())
     {
         DrawBlip(Pawn, Enemy->GetLocation(), Radar, 5.f, Scale);
     }
     for (const FSkyMissile& Missile : Battlefield->GetMissiles())
     {
-        if (Missile.Target.Get() == Self)
+        if (bRadar && Missile.Target.Get() == Self)
         {
             DrawBlip(Pawn, Missile.Location, Radar, 2.5f, Scale);
         }
@@ -142,24 +147,6 @@ void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Rada
         DrawShape(Rail, Index < Self->GetReadyMissiles() ? HudGreen : FLinearColor(0.f, 0.f, 0.f, 0.35f));
     }
 
-    // Damage, below the ice gauge. A stand-in until monitors break (stage 5).
-    const int32 Total = FMath::RoundToInt(Self->MaxHealth);
-    const int32 Lost = FMath::RoundToInt((1.f - Self->GetHealthFraction()) * Self->MaxHealth);
-    if (Lost > 0)
-    {
-        const float Right = Radar.X - (RadarRadius + 32.f) * Scale;
-        const float Start = Right - Total * 14.f * Scale;
-        for (int32 Index = 0; Index < Total; ++Index)
-        {
-            TArray<FCanvasUVTri> Segment;
-            const FVector2D Min(Start + Index * 14.f * Scale, Radar.Y + 21.f * Scale);
-            const FVector2D Max = Min + FVector2D(10.0, 18.0) * Scale;
-            AddQuad(Segment, Min, FVector2D(Max.X, Min.Y), Max, FVector2D(Min.X, Max.Y));
-            DrawShape(Segment, Index < Lost ? HudRed : FLinearColor(0.f, 0.f, 0.f, 0.35f));
-        }
-        DrawTextAt(TEXT("DMG"), TEXT("Regular"), 21.f, Start - 6.f * Scale, Radar.Y + 17.f * Scale, true, Scale, HudRed);
-    }
-
     DrawMessages(Pawn, Scale);
 }
 
@@ -167,7 +154,8 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
 {
     const USkyCombatantComponent* Self = Pawn.GetCombatant();
     const USkyCombatantComponent* Enemy = Self->GetTarget();
-    if (!Enemy || !Self->SeesTarget())
+    const FSkyCockpitDamage& Damage = Pawn.GetCockpitDamage();
+    if (!Enemy || !Self->SeesTarget() || !Damage.Shows(ESkyInstrument::Sight))
     {
         return;
     }
@@ -186,6 +174,12 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
     const FVector2D Point = View.X > 1.0 ? ToScreen(View) : FVector2D(-1.0, -1.0);
     const double Margin = 30.0 * Scale;
     const bool bOnScreen = View.X > 1.0 && Point.X > Margin && Point.Y > Margin && Point.X < Canvas->ClipX - Margin && Point.Y < Canvas->ClipY - Margin;
+
+    // Nothing marks an enemy on a dark monitor; that is what losing one means.
+    if (bOnScreen ? Pawn.IsBehindDarkMonitor(Enemy->GetLocation()) : !Pawn.KnowsEnemyLocation())
+    {
+        return;
+    }
 
     LineColor = HudRed;
     if (!bOnScreen)
@@ -270,8 +264,23 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
         DrawCentered(TEXT("SHOT DOWN"), 54.f, CenterX, Top, Scale, HudRed);
         return;
     }
+    const FSkyCockpitDamage& Damage = Pawn.GetCockpitDamage();
+    const FString Broken = Damage.GetMessage();
+    if (!Broken.IsEmpty())
+    {
+        DrawCentered(Broken, 28.f, CenterX, Canvas->ClipY * 0.66f, Scale, HudOrange);
+    }
+    else if (Self->GetHealthFraction() * Self->MaxHealth < 1.5f && FMath::Frac(Now) < 0.6)
+    {
+        DrawCentered(TEXT("ONE MORE HIT"), 24.f, CenterX, Canvas->ClipY * 0.66f, Scale, HudRed);
+    }
+    const bool bWarnings = Damage.Shows(ESkyInstrument::Warning);
     const FSkyMissile* Threat = Pawn.GetBattlefield()->FindThreat(Self);
-    if (Threat)
+    if (!bWarnings)
+    {
+        // Only the smoke trail tells now.
+    }
+    else if (Threat)
     {
         if (FMath::Frac(Now * 4.0) < 0.65)
         {
@@ -345,6 +354,8 @@ void ASkyFlightHUD::UpdateRadar(const APawn& Pawn)
 void ASkyFlightHUD::DrawRadar(const APawn& Pawn, const FVector2D& Center, float Scale)
 {
     UpdateRadar(Pawn);
+    const ASkyFlightPawn* FlightPawn = Cast<ASkyFlightPawn>(&Pawn);
+    const bool bWorks = !FlightPawn || FlightPawn->GetCockpitDamage().Shows(ESkyInstrument::Radar);
     const double Radius = RadarRadius * Scale;
     auto AddDisc = [](TArray<FCanvasUVTri>& Triangles, const FVector2D& Middle, double Size, int32 Segments)
     {
@@ -359,6 +370,22 @@ void ASkyFlightHUD::DrawRadar(const APawn& Pawn, const FVector2D& Center, float 
     TArray<FCanvasUVTri> Back;
     AddDisc(Back, Center, Radius, 48);
     DrawShape(Back, RadarBack);
+    if (!bWorks)
+    {
+        // Dead glass with a little static.
+        TArray<FCanvasUVTri> Static;
+        for (int32 Index = 0; Index < 14; ++Index)
+        {
+            const FVector2D Point = Center + FMath::RandPointInCircle(Radius * 0.9);
+            const FVector2D Size(FMath::FRandRange(2.f, 12.f) * Scale, 1.5f * Scale);
+            AddQuad(Static, Point, Point + FVector2D(Size.X, 0.0), Point + Size, Point + FVector2D(0.0, Size.Y));
+        }
+        DrawShape(Static, FLinearColor(0.35f, 0.4f, 0.42f, 0.3f));
+        LineColor = HudGreen * 0.3f;
+        DrawHudRing(Center, Radius, 2.f * Scale);
+        LineColor = HudGreen;
+        return;
+    }
 
     // The samples stay put in the world; the display moves and turns over them.
     const FVector2D Drift = RadarOrigin - FVector2D(Pawn.GetActorLocation());
@@ -417,10 +444,18 @@ void ASkyFlightHUD::DrawAttitude(const APawn& Pawn, float Scale)
     const FVector2D NosePoint(Nose.Y / Nose.X, Nose.Z / Nose.X); // Image plane at distance 1, Y up.
     const FVector2D Reticle = ScreenCenter + FVector2D(NosePoint.X, -NosePoint.Y) * Focal;
 
-    DrawHudRing(Reticle, ReticleRadius * Scale, 2.f * Scale);
-    for (const FVector2D& Direction : { FVector2D(-1.0, 0.0), FVector2D(1.0, 0.0), FVector2D(0.0, -1.0) })
+    const ASkyFlightPawn* FlightPawn = Cast<ASkyFlightPawn>(&Pawn);
+    if (!FlightPawn || FlightPawn->GetCockpitDamage().Shows(ESkyInstrument::Sight))
     {
-        DrawHudLine(Reticle + Direction * ReticleRadius * Scale, Reticle + Direction * (ReticleRadius + ReticleTick) * Scale, 2.f * Scale);
+        DrawHudRing(Reticle, ReticleRadius * Scale, 2.f * Scale);
+        for (const FVector2D& Direction : { FVector2D(-1.0, 0.0), FVector2D(1.0, 0.0), FVector2D(0.0, -1.0) })
+        {
+            DrawHudLine(Reticle + Direction * ReticleRadius * Scale, Reticle + Direction * (ReticleRadius + ReticleTick) * Scale, 2.f * Scale);
+        }
+    }
+    if (FlightPawn && !FlightPawn->GetCockpitDamage().Shows(ESkyInstrument::Horizon))
+    {
+        return;
     }
 
     // Points on the horizon satisfy Up.X + P.X * Up.Y + P.Y * Up.Z = 0 on the image plane.

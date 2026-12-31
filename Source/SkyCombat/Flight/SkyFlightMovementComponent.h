@@ -70,6 +70,9 @@ private:
     bool bTurnAssist = true;
     /** Assisted motion against the horizon (deg/s): nose up, and turn to the right. */
     float ClimbRate = 0.f;
+    /** How long, and which way, the pitch control has been held. */
+    float PitchHeldTime = 0.f;
+    float PitchHeldInput = 0.f;
     float TurnRate = 0.f;
 
     float GetControlAuthority() const;

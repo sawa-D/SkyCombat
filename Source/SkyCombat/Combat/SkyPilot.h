@@ -11,11 +11,11 @@ class USkyFlightMovementComponent;
 struct FSkyPilotSkill
 {
     /** Nose error (deg) within which it shoots, and seconds of firing and pausing. */
-    float FireAngle = 2.5f;
+    float FireAngle = 3.f;
     float BurstTime = 0.7f;
-    float PauseTime = 1.6f;
+    float PauseTime = 1.2f;
     /** Seconds between missiles. */
-    float MissileInterval = 11.f;
+    float MissileInterval = 9.f;
     /** Seconds after the start during which it does not shoot. */
     float PeaceTime = 6.f;
     /** Chance of running for a cloud, rather than turning hard, when attacked. */
