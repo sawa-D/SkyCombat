@@ -36,6 +36,7 @@ public:
     virtual void Tick(float DeltaTime) override;
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
     virtual void NotifyControllerChanged() override;
+    virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp, bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
     virtual UPawnMovementComponent* GetMovementComponent() const override;
 
     /** Free-look sensitivity with the mouse. */
@@ -52,6 +53,9 @@ public:
 
     /** Ice on the aircraft, 0 (clean) to 1 (fully iced). */
     float GetIce() const;
+
+    /** Brought down by the sea rather than by the enemy. */
+    bool HasCrashed() const { return bCrashed; }
 
     const USkyCombatantComponent* GetCombatant() const { return Combatant; }
     const ASkyBattlefield* GetBattlefield() const { return Battlefield; }
@@ -222,6 +226,7 @@ private:
     float CloudDensity = 0.f;
 
     void OnHit(const FVector& From, float Amount);
+    void HitSea();
 
     FSkyCockpitDamage CockpitDamage;
     /** Where the last hit came from, in the aircraft's axes. */
@@ -234,6 +239,11 @@ private:
     /** Seconds since being shot down; negative while flying. */
     float DownTime = -1.f;
     float HitFlash = 0.f;
+    /** Touched something solid since the last frame. */
+    bool bTouched = false;
+    /** Lies in the sea, stopped, until starting over. */
+    bool bStopped = false;
+    bool bCrashed = false;
     bool bMissileHeld = false;
     bool bTracking = false;
     int32 HitsSeen = 0;

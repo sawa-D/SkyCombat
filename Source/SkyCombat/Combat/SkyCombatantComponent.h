@@ -106,6 +106,8 @@ public:
     /** From points at where the shot came from. */
     void TakeBullet(const FVector& From);
     void TakeMissile(const FVector& From);
+    /** Destroyed at once, by hitting the sea. */
+    void Crash();
 
     /** Counts hits, so that others can react to new ones. */
     int32 HitsTaken = 0;

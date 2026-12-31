@@ -9,14 +9,14 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
         return;
     }
 
+    const float PreviousSpeed = ForwardSpeed;
     UpdateAngularVelocity(DeltaTime);
 
     // Right-multiplying applies the rotation in body space.
     const FQuat DeltaRotation = (CurrentAngularVelocity * DeltaTime).Quaternion();
-    const FQuat NewRotation = (UpdatedComponent->GetComponentQuat() * DeltaRotation).GetNormalized();
+    FQuat NewRotation = (UpdatedComponent->GetComponentQuat() * DeltaRotation).GetNormalized();
+    UpdateFall(DeltaTime, NewRotation);
     const FVector Forward = NewRotation.GetForwardVector();
-
-    const float PreviousSpeed = ForwardSpeed;
 
     // Speed: thrust or brake, plus gravity along the nose (climbing slows, diving accelerates).
     CurrentThrottle = FMath::FInterpTo(CurrentThrottle, ThrottleInput * (1.f - BrakeInput), DeltaTime, Tuning.ThrottleResponse);
@@ -33,8 +33,7 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
     ForwardSpeed = FMath::Clamp(ForwardSpeed, Tuning.MinSpeed, FMath::Max(Tuning.MinSpeed, Tuning.MaxSpeed));
     ForwardAcceleration = (ForwardSpeed - PreviousSpeed) / DeltaTime;
 
-    // Always fly toward the nose.
-    Velocity = Forward * ForwardSpeed;
+    Velocity = Forward * ForwardSpeed + FallVelocity;
     const FVector Delta = Velocity * DeltaTime;
 
     FHitResult Hit(1.f);
@@ -45,6 +44,60 @@ void USkyFlightMovementComponent::TickComponent(float DeltaTime, ELevelTick Tick
         SlideAlongSurface(Delta, 1.f - Hit.Time, Hit.Normal, Hit, true);
     }
 
+    UpdateComponentVelocity();
+}
+
+float USkyFlightMovementComponent::GetLift() const
+{
+    return Tuning.StallSpeed > 0.f ? FMath::SmoothStep(0.25f * Tuning.StallSpeed, Tuning.StallSpeed, ForwardSpeed) : 1.f;
+}
+
+void USkyFlightMovementComponent::UpdateFall(float DeltaTime, FQuat& Rotation)
+{
+    const float Lift = GetLift();
+    if (Lift >= 1.f && FallVelocity.IsNearlyZero(1.0))
+    {
+        FallVelocity = FVector::ZeroVector;
+        return;
+    }
+
+    // The nose drops, but not past about 50 deg down, so that it is easy to recover.
+    const FVector Nose = Rotation.GetForwardVector();
+    const FVector Axis = (Nose ^ FVector::DownVector).GetSafeNormal(UE_SMALL_NUMBER, Rotation.GetRightVector());
+    const float Room = FMath::Clamp((Nose.Z + 0.77) / 0.3, 0.0, 1.0);
+    Rotation = (FQuat(Axis, FMath::DegreesToRadians(Tuning.StallNoseDrop * (1.f - Lift) * Room * DeltaTime)) * Rotation).GetNormalized();
+
+    // Gravity pulls down as far as the wings do not carry; drag limits the fall.
+    FallVelocity.Z += GetGravityZ() * (1.f - Lift) * DeltaTime;
+    FallVelocity /= 1.0 + Tuning.Drag * FallVelocity.Size() * DeltaTime;
+
+    // Falling nose first turns into forward speed, unless the brake holds it back.
+    const FVector Forward = Rotation.GetForwardVector();
+    const double Gained = FMath::Max(0.0, FallVelocity | Forward) * FMath::Min(1.f, DeltaTime * (1.f - CurrentBrake));
+    FallVelocity -= Forward * Gained;
+    ForwardSpeed += Gained;
+    // Wings that carry again catch the fall.
+    FallVelocity *= FMath::Max(0.f, 1.f - 1.5f * Lift * DeltaTime);
+}
+
+void USkyFlightMovementComponent::Restart(float Speed)
+{
+    Halt();
+    ForwardSpeed = Speed;
+    SetComponentTickEnabled(true);
+}
+
+void USkyFlightMovementComponent::Halt()
+{
+    SetComponentTickEnabled(false);
+    ForwardSpeed = ForwardAcceleration = 0.f;
+    CurrentThrottle = CurrentBrake = 0.f;
+    ClimbRate = TurnRate = 0.f;
+    RollInput = 0.f;
+    bTurnAssist = true;
+    CurrentAngularVelocity = FRotator::ZeroRotator;
+    FallVelocity = FVector::ZeroVector;
+    Velocity = FVector::ZeroVector;
     UpdateComponentVelocity();
 }
 
@@ -137,7 +190,7 @@ float USkyFlightMovementComponent::GetTurnFraction() const
 float USkyFlightMovementComponent::GetSpeedFraction() const
 {
     const float Range = Tuning.MaxSpeed - Tuning.MinSpeed;
-    return Range > 0.f ? FMath::Clamp((ForwardSpeed - Tuning.MinSpeed) / Range, 0.f, 1.f) : 0.f;
+    return Range > 0.f ? FMath::Clamp((Velocity.Size() - Tuning.MinSpeed) / Range, 0.f, 1.f) : 0.f;
 }
 
 float USkyFlightMovementComponent::GetTurnLoad() const

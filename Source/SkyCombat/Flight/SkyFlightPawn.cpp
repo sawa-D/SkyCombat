@@ -43,6 +43,8 @@ namespace
 
     /** Seconds from being shot down until starting over. */
     constexpr float RestartDelay = 4.f;
+    /** The sea is at height 0; the aircraft is destroyed when its middle gets this low (cm). */
+    constexpr double CrashHeight = 400.0;
 
     TAutoConsoleVariable<bool> CVarAutopilot(TEXT("sky.Autopilot"), false, TEXT("Lets the computer fly and fight for the player."));
 }
@@ -208,6 +210,29 @@ void ASkyFlightPawn::OnHit(const FVector& From, float Amount)
     Audio->PlaySpark();
 }
 
+void ASkyFlightPawn::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp, bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
+{
+    Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
+    // Dealt with in the next Tick, because this arrives in the middle of moving.
+    bTouched = true;
+}
+
+void ASkyFlightPawn::HitSea()
+{
+    bStopped = true;
+    // Already shot down: the message stays, only the fall ends here.
+    bCrashed = !Combatant->IsDown();
+    Combatant->Crash();
+    FlightMovement->Halt();
+    HitFlash = 1.f;
+    Audio->PlayHit();
+    if (Battlefield)
+    {
+        // Ahead of the eye, to be seen rather than sat in.
+        Battlefield->Explode(GetActorLocation() + GetActorForwardVector().GetSafeNormal2D() * 3000.0, FVector::ZeroVector, 2000.f);
+    }
+}
+
 void ASkyFlightPawn::TestHit(float Bearing, float Elevation)
 {
     Combatant->TakeBullet(GetActorTransform().TransformVectorNoScale(FRotator(Elevation, Bearing, 0.f).Vector()));
@@ -239,6 +264,12 @@ void ASkyFlightPawn::UpdateCombat(float DeltaTime)
         HitFlash = 1.f;
         Audio->PlayHit();
     }
+
+    if (!bStopped && (bTouched || GetActorLocation().Z < CrashHeight))
+    {
+        HitSea();
+    }
+    bTouched = false;
 
     if (Combatant->IsDown())
     {
@@ -313,9 +344,8 @@ void ASkyFlightPawn::StartOver()
         Battlefield->ClearShots();
     }
     SetActorTransform(StartTransform, false, nullptr, ETeleportType::ResetPhysics);
-    FlightMovement->ForwardSpeed = FlightMovement->Tuning.StartSpeed;
-    FlightMovement->CurrentAngularVelocity = FRotator::ZeroRotator;
-    FlightMovement->SetRollInput(0.f);
+    FlightMovement->Restart(FlightMovement->Tuning.StartSpeed);
+    bTouched = bStopped = bCrashed = false;
     FlightMovement->Icing = 0.f;
     Combatant->Restore();
     CockpitDamage.Reset();

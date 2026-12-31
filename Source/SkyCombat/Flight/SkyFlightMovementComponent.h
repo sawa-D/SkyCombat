@@ -1,4 +1,4 @@
-// Arcade-style flight movement: always flies toward the nose, with tunable thrust, drag, and control response.
+// Arcade-style flight movement: flies toward the nose, falls when too slow, with tunable thrust, drag, and control response.
 
 #pragma once
 
@@ -59,6 +59,14 @@ public:
     /** Air brake, 0-1, following the input with a short delay. */
     float GetBrake() const { return CurrentBrake; }
 
+    /** How much of the weight the wings carry: 1 in normal flight, 0 in free fall. */
+    float GetLift() const;
+
+    /** Clears all motion and carries on at this speed. */
+    void Restart(float Speed);
+    /** Stops dead until Restart. */
+    void Halt();
+
     /** Airspeed as a fraction of the range from MinSpeed (0) to MaxSpeed (1). */
     float GetSpeedFraction() const;
 
@@ -76,6 +84,8 @@ private:
     float TurnInput = 0.f;
     float CurrentThrottle = 0.f;
     float CurrentBrake = 0.f;
+    /** Motion from falling (cm/s, world), on top of the motion toward the nose. */
+    FVector FallVelocity = FVector::ZeroVector;
 
     /** On after turn input, off after roll input, so manual rolls are left alone. */
     bool bTurnAssist = true;
@@ -89,4 +99,5 @@ private:
     float GetControlAuthority() const;
 
     void UpdateAngularVelocity(float DeltaTime);
+    void UpdateFall(float DeltaTime, FQuat& Rotation);
 };

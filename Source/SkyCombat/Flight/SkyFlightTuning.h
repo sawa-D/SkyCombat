@@ -46,6 +46,14 @@ struct FSkyFlightTuning
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "20000"))
     float BrakePower = 8000.f;
 
+    /** Below this forward speed (cm/s) the wings carry less and less: the aircraft falls and its nose drops. Near zero it falls freely. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "10000"))
+    float StallSpeed = 4000.f;
+
+    /** How fast (deg/s) the nose drops in free fall. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", UIMin = "0", UIMax = "90"))
+    float StallNoseDrop = 20.f;
+
     /** How much gravity affects forward speed (0 = ignored/easy, 1 = realistic-ish). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))
     float GravityInfluence = 0.5f;

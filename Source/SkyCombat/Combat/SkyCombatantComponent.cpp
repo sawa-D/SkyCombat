@@ -192,6 +192,16 @@ void USkyCombatantComponent::TakeMissile(const FVector& From)
     Damage(MissileDamage, From);
 }
 
+void USkyCombatantComponent::Crash()
+{
+    if (!IsDown())
+    {
+        Health = 0.f;
+        Lock = 0.f;
+        OnDown.Broadcast();
+    }
+}
+
 void USkyCombatantComponent::Damage(float Amount, const FVector& From)
 {
     if (IsDown())

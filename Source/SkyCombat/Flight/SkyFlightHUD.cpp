@@ -82,7 +82,7 @@ void ASkyFlightHUD::DrawHUD()
     // cm/s to km/h, and cm to m above world Z = 0.
     if (!FlightPawn || FlightPawn->GetCockpitDamage().Shows(ESkyInstrument::Sight))
     {
-        DrawReadout(FMath::RoundToInt(Movement->ForwardSpeed * 0.036f), TEXT("KM/H"), CenterX - ReadoutOffsetX * Scale, CenterY, true, Scale);
+        DrawReadout(FMath::RoundToInt(Movement->Velocity.Size() * 0.036), TEXT("KM/H"), CenterX - ReadoutOffsetX * Scale, CenterY, true, Scale);
         DrawReadout(FMath::RoundToInt(Pawn->GetActorLocation().Z * 0.01), TEXT("M"), CenterX + ReadoutOffsetX * Scale, CenterY, false, Scale);
     }
 
@@ -264,7 +264,7 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
 
     if (Self->IsDown())
     {
-        DrawCentered(TEXT("SHOT DOWN"), 54.f, CenterX, Top, Scale, HudRed);
+        DrawCentered(Pawn.HasCrashed() ? TEXT("CRASHED") : TEXT("SHOT DOWN"), 54.f, CenterX, Top, Scale, HudRed);
         return;
     }
     const FSkyCockpitDamage& Damage = Pawn.GetCockpitDamage();
@@ -294,6 +294,10 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
     else if (Enemy && !Enemy->IsDown() && Enemy->GetLock() > 0.4f)
     {
         DrawCentered(TEXT("WARNING"), 32.f, CenterX, Top, Scale, HudOrange);
+    }
+    else if (const USkyFlightMovementComponent* Movement = Cast<USkyFlightMovementComponent>(Pawn.GetMovementComponent()); Movement && Movement->GetLift() < 0.6f)
+    {
+        DrawCentered(TEXT("STALL"), 32.f, CenterX, Top, Scale, HudOrange);
     }
     if (DestroyedTime >= 0.0 && Now - DestroyedTime < 3.5)
     {
