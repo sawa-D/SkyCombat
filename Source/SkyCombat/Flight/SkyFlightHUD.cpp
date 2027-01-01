@@ -310,13 +310,15 @@ void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Rada
 
     DrawTarget(Pawn, Scale);
 
-    // Radar: the enemy unless cloud hides it, and missiles on their way here.
+    // Radar: enemies unless cloud hides them, the one aimed at larger, and missiles on their way here.
     const bool bRadar = Pawn.GetCockpitDamage().Shows(ESkyInstrument::Radar);
     LineColor = HudRed;
-    const USkyCombatantComponent* Enemy = Self->GetTarget();
-    if (bRadar && Enemy && !Enemy->IsDown() && !Enemy->IsHidden())
+    for (const USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Self))
     {
-        DrawBlip(Pawn, Enemy->GetLocation(), Radar, 5.f, Scale);
+        if (bRadar && !Enemy->IsDown() && !Enemy->IsHidden())
+        {
+            DrawBlip(Pawn, Enemy->GetLocation(), Radar, Enemy == Self->GetTarget() ? 5.5f : 4.f, Scale);
+        }
     }
     for (const FSkyMissile& Missile : Battlefield->GetMissiles())
     {
@@ -350,7 +352,7 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
     const USkyCombatantComponent* Self = Pawn.GetCombatant();
     const USkyCombatantComponent* Enemy = Self->GetTarget();
     const FSkyCockpitDamage& Damage = Pawn.GetCockpitDamage();
-    if (!Enemy || !Self->SeesTarget() || !Damage.Shows(ESkyInstrument::Sight))
+    if (!Damage.Shows(ESkyInstrument::Sight))
     {
         return;
     }
@@ -364,14 +366,49 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
     auto ToView = [&](const FVector& Location) { return ViewRotation.UnrotateVector(Location - ViewLocation); };
     auto ToScreen = [&](const FVector& View) { return ScreenCenter + FVector2D(View.Y, -View.Z) / View.X * Focal; };
 
+    const double Margin = 30.0 * Scale;
+    auto IsOnScreen = [&](const FVector& View, const FVector2D& Point)
+    {
+        return View.X > 1.0 && Point.X > Margin && Point.Y > Margin && Point.X < Canvas->ClipX - Margin && Point.Y < Canvas->ClipY - Margin;
+    };
+    auto DrawCorners = [&](const FVector2D& Point, double Half, double Arm, float Thickness, float Opacity)
+    {
+        for (const FVector2D& Way : { FVector2D(-1.0, -1.0), FVector2D(1.0, -1.0), FVector2D(1.0, 1.0), FVector2D(-1.0, 1.0) })
+        {
+            const FVector2D Corner = Point + Way * Half;
+            DrawHudLine(Corner, Corner - FVector2D(Way.X * Arm, 0.0), Thickness, Opacity);
+            DrawHudLine(Corner, Corner - FVector2D(0.0, Way.Y * Arm), Thickness, Opacity);
+        }
+    };
+
+    // The others: a small thin frame, only where they can be seen.
+    LineColor = HudRed;
+    for (const USkyCombatantComponent* Other : Pawn.GetBattlefield()->GetFoes(*Self))
+    {
+        const FVector OtherView = ToView(Other->GetLocation());
+        if (Other == Enemy || Other->IsDown() || !Pawn.Sees(*Other) || OtherView.X <= 1.0 || Pawn.IsBehindDarkMonitor(Other->GetLocation()))
+        {
+            continue;
+        }
+        if (const FVector2D Place = ToScreen(OtherView); IsOnScreen(OtherView, Place))
+        {
+            const double Half = FMath::Max(15.0 * Scale, 1500.0 / OtherView.Size() * Focal);
+            DrawCorners(Place, Half, FMath::Min(Half * 0.45, 14.0 * Scale), 1.5f * Scale, 0.7f);
+        }
+    }
+    LineColor = HudGreen;
+    if (!Enemy || !Self->SeesTarget())
+    {
+        return;
+    }
+
     const FVector View = ToView(Enemy->GetLocation());
     const double Distance = View.Size();
     const FVector2D Point = View.X > 1.0 ? ToScreen(View) : FVector2D(-1.0, -1.0);
-    const double Margin = 30.0 * Scale;
-    const bool bOnScreen = View.X > 1.0 && Point.X > Margin && Point.Y > Margin && Point.X < Canvas->ClipX - Margin && Point.Y < Canvas->ClipY - Margin;
+    const bool bOnScreen = IsOnScreen(View, Point);
 
     // Nothing marks an enemy on a dark monitor; that is what losing one means.
-    if (bOnScreen ? Pawn.IsBehindDarkMonitor(Enemy->GetLocation()) : !Pawn.KnowsEnemyLocation())
+    if (bOnScreen ? Pawn.IsBehindDarkMonitor(Enemy->GetLocation()) : !Pawn.KnowsLocation(*Enemy))
     {
         return;
     }
@@ -394,13 +431,7 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
     const bool bLocked = Self->GetLock() >= 1.f;
     const double Half = FMath::Max(24.0 * Scale, 1500.0 / Distance * Focal);
     const float Thickness = (bLocked ? 3.f : 2.f) * Scale;
-    const double Arm = FMath::Min(Half * 0.55, 26.0 * Scale);
-    for (const FVector2D& Way : { FVector2D(-1.0, -1.0), FVector2D(1.0, -1.0), FVector2D(1.0, 1.0), FVector2D(-1.0, 1.0) })
-    {
-        const FVector2D Corner = Point + Way * Half;
-        DrawHudLine(Corner, Corner - FVector2D(Way.X * Arm, 0.0), Thickness);
-        DrawHudLine(Corner, Corner - FVector2D(0.0, Way.Y * Arm), Thickness);
-    }
+    DrawCorners(Point, Half, FMath::Min(Half * 0.55, 26.0 * Scale), Thickness, 1.f);
     const float TextLeft = Point.X + Half + 10.f * Scale;
     DrawTextAt(FString::Printf(TEXT("%.1f KM"), Distance / 100000.0), TEXT("Bold"), 21.f, TextLeft, Point.Y - 23.f * Scale, false, Scale, HudRed);
 
@@ -443,7 +474,6 @@ void ASkyFlightHUD::DrawBlip(const APawn& Pawn, const FVector& Location, const F
 void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
 {
     const USkyCombatantComponent* Self = Pawn.GetCombatant();
-    const USkyCombatantComponent* Enemy = Self->GetTarget();
     const double Now = GetWorld()->GetTimeSeconds();
     const float CenterX = Canvas->ClipX * 0.5f;
     const float Top = Canvas->ClipY * 0.27f;
@@ -477,7 +507,7 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
             DrawCentered(FString::Printf(TEXT("MISSILE  %.1f km"), Distance), 40.f, CenterX, Top, Scale, HudRed);
         }
     }
-    else if (Enemy && !Enemy->IsDown() && Enemy->GetLock() > 0.4f)
+    else if (Pawn.IsBeingLocked())
     {
         DrawCentered(TEXT("WARNING"), 32.f, CenterX, Top, Scale, HudOrange);
     }

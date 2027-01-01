@@ -10,6 +10,9 @@ namespace
     constexpr double GunRange = 110000.0;
     constexpr double TooClose = 32000.0;
     constexpr double ThreatRange = 170000.0;
+    /** Companions passing closer than this within the next seconds turn away from each other. */
+    constexpr double ClearDistance = 20000.0;
+    constexpr double ClearTime = 2.5;
     constexpr double LowestAltitude = 90000.0;
     constexpr double HighestAltitude = 480000.0;
     /** Leaves cloud above the first amount of ice, and is ready to enter again below the second. */
@@ -67,7 +70,7 @@ void FSkyPilot::Fly(float DeltaTime, USkyFlightMovementComponent& Movement, USky
     case EState::Chase:
     {
         const double Distance = FVector::Dist(Location, LastSeen);
-        const FVector Aim = Foe && Distance < GunRange * 1.3 ? Self.GetLeadPoint() : LastSeen;
+        const FVector Aim = Foe && Distance < GunRange * 1.3 ? Self.GetLeadPoint() : Flank(Self, Battlefield, LastSeen);
         Direction = Aim - Location;
         // Hangs back instead of overshooting a slower target.
         const double Closing = Movement.ForwardSpeed - (Foe ? Foe->GetVelocity().Size() : 0.0);
@@ -82,7 +85,7 @@ void FSkyPilot::Fly(float DeltaTime, USkyFlightMovementComponent& Movement, USky
             Goal.Z = FMath::Clamp(LastSeen.Z + FMath::FRandRange(-40000.f, 40000.f), LowestAltitude * 1.4, HighestAltitude * 0.85);
             StateTime = 0.05f;
         }
-        Direction = Goal - Location;
+        Direction = (bOnRadar ? Flank(Self, Battlefield, Goal) : Goal) - Location;
         Throttle = FVector::DistSquared(Location, LastSeen) > FMath::Square(150000.0) ? 1.f : 0.8f;
         break;
     case EState::Evade:
@@ -134,9 +137,49 @@ void FSkyPilot::Fly(float DeltaTime, USkyFlightMovementComponent& Movement, USky
         Throttle = 1.f;
     }
 
+    Direction = KeepClear(Self, Battlefield, Direction);
+
     Movement.SetThrottleInput(Throttle);
     Steer(Movement, Location, Self.GetOwner()->GetActorRotation(), Direction);
     Shoot(DeltaTime, Self);
+}
+
+FVector FSkyPilot::Flank(const USkyCombatantComponent& Self, const ASkyBattlefield& Battlefield, const FVector& Aim) const
+{
+    const ASkyBattlefield::FCombatants Mates = Battlefield.GetMates(Self);
+    if (Mates.IsEmpty())
+    {
+        return Aim;
+    }
+    const FVector Location = Self.GetLocation();
+    const FVector Across = (FVector::UpVector ^ (Aim - Location)).GetSafeNormal();
+    // Whoever is further to one side goes round that side. In line with each other, a small fixed bias decides.
+    const double Apart = (Location - Mates[0]->GetLocation()) | Across;
+    const double Side = FMath::Clamp(Apart / 20000.0 + (Self.GetUniqueID() < Mates[0]->GetUniqueID() ? -0.3 : 0.3), -1.0, 1.0);
+    // Little enough to keep the foe within the angle for a lock, and nothing at all once in gun range.
+    const double Beyond = FMath::Max(0.0, FVector::Dist(Location, Aim) - GunRange);
+    return Aim + Across * Side * FMath::Min(Beyond * 0.4, 80000.0);
+}
+
+FVector FSkyPilot::KeepClear(const USkyCombatantComponent& Self, const ASkyBattlefield& Battlefield, const FVector& Direction) const
+{
+    FVector Result = Direction.GetSafeNormal();
+    for (const USkyCombatantComponent* Mate : Battlefield.GetMates(Self))
+    {
+        const FVector Offset = Self.GetLocation() - Mate->GetLocation();
+        const FVector Motion = Self.GetVelocity() - Mate->GetVelocity();
+        const double When = FMath::Clamp(-(Offset | Motion) / FMath::Max(Motion.SizeSquared(), 1.0), 0.0, ClearTime);
+        const FVector Nearest = Offset + Motion * When;
+        const double Gap = Nearest.Size();
+        if (Gap < ClearDistance)
+        {
+            // On a collision course there is no "away": one goes up and the other down.
+            const FVector Apart = FVector(0.0, 0.0, Self.GetUniqueID() < Mate->GetUniqueID() ? -1.0 : 1.0);
+            const FVector Away = (Nearest + Apart * 3000.0).GetSafeNormal(UE_SMALL_NUMBER, Apart);
+            Result += Away * 1.5 * (1.0 - Gap / ClearDistance);
+        }
+    }
+    return Result;
 }
 
 void FSkyPilot::ChooseState(const USkyFlightMovementComponent& Movement, const USkyCombatantComponent& Self, const ASkyBattlefield& Battlefield)
@@ -300,7 +343,7 @@ void FSkyPilot::Shoot(float DeltaTime, USkyCombatantComponent& Self)
     const double Error = AngleBetween(Self.GetNose(), Self.GetLeadPoint() - Self.GetLocation());
 
     PauseLeft -= DeltaTime;
-    if (BurstLeft <= 0.f && PauseLeft <= 0.f && Distance < GunRange && Error < Skill.FireAngle)
+    if (BurstLeft <= 0.f && PauseLeft <= 0.f && Distance < Skill.GunRange && Error < Skill.FireAngle)
     {
         BurstLeft = Skill.BurstTime;
         PauseLeft = Skill.BurstTime + Skill.PauseTime;

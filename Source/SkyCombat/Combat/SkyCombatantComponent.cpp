@@ -51,6 +51,16 @@ void USkyCombatantComponent::Restore()
     BulletCooldownLeft = 0.f;
 }
 
+void USkyCombatantComponent::SetTarget(USkyCombatantComponent* NewTarget)
+{
+    if (Target.Get() != NewTarget)
+    {
+        Target = NewTarget;
+        Lock = SightTimer = 0.f;
+        bSeesTarget = false;
+    }
+}
+
 FVector USkyCombatantComponent::GetLocation() const
 {
     return GetOwner()->GetActorLocation();

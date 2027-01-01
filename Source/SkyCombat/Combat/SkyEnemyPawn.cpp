@@ -65,8 +65,6 @@ ASkyEnemyPawn::ASkyEnemyPawn()
     Tuning.FullLoadTurnRate = 40.f;
 
     Combatant = CreateDefaultSubobject<USkyCombatantComponent>(TEXT("Combatant"));
-    Combatant->GunSpread = 0.6f;
-    Combatant->LockTime = 1.5f;
 }
 
 UPawnMovementComponent* ASkyEnemyPawn::GetMovementComponent() const
@@ -111,9 +109,35 @@ void ASkyEnemyPawn::Arrive(const FSkyArrival& Arrival)
             break;
         }
     }
+    Begin(Place, Facing.Yaw + (Arrival.bInView ? FMath::FRandRange(-25.f, 25.f) : FMath::FRandRange(60.f, 300.f)), Arrival);
+}
+
+void ASkyEnemyPawn::ArriveBeside(const ASkyEnemyPawn& Leader, int32 Number, const FSkyArrival& Arrival)
+{
+    const FRotator Course(0.0, Leader.GetActorRotation().Yaw, 0.0);
+    // Left and right in turn, each pair further out and back.
+    const double Side = Number % 2 == 1 ? 1.0 : -1.0;
+    const double Out = (Number + 1) / 2;
+    FVector Place = Leader.GetActorLocation() + Course.RotateVector(FVector(-12000.0 * Out, Side * 35000.0 * Out, 0.0));
+    for (int32 Try = 0; Try < 30; ++Try)
+    {
+        const FVector Candidate = Leader.GetActorLocation() + Course.RotateVector(FVector(-12000.0 * Out, Side * (35000.0 * Out + Try * 1500.0), FMath::FRandRange(-5000.f, 5000.f)));
+        if (!Battlefield || Battlefield->GetCloudDensity(Candidate) <= 0.f)
+        {
+            Place = Candidate;
+            break;
+        }
+    }
+    Begin(Place, Course.Yaw, Arrival);
+}
+
+void ASkyEnemyPawn::Begin(const FVector& Place, double Heading, const FSkyArrival& Arrival)
+{
     Pilot.Reset();
-    Pilot.Skill.PeaceTime = Arrival.PeaceTime;
-    const double Heading = Facing.Yaw + (Arrival.bInView ? FMath::FRandRange(-25.f, 25.f) : FMath::FRandRange(60.f, 300.f));
+    Pilot.Skill = Arrival.Skill;
+    Combatant->GunAimAssist = Arrival.AimAssist;
+    Combatant->GunSpread = Arrival.GunSpread;
+    Combatant->LockTime = Arrival.LockTime;
 
     SetActorLocationAndRotation(Place, FRotator(0.0, Heading, 0.0), false, nullptr, ETeleportType::ResetPhysics);
     FlightMovement->ForwardSpeed = 20000.f;
@@ -146,6 +170,11 @@ void ASkyEnemyPawn::Tick(float DeltaTime)
     FlightMovement->UpdateIcing(Combatant->GetCloudDensity(), DeltaTime);
     Pilot.Fly(DeltaTime, *FlightMovement, *Combatant, *Battlefield);
     UpdateTrail(DeltaTime);
+}
+
+void ASkyEnemyPawn::ShootDown()
+{
+    Combatant->Crash();
 }
 
 void ASkyEnemyPawn::Fall(float DeltaTime)

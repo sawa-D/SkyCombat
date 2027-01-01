@@ -74,7 +74,7 @@ protected:
 private:
     void Begin();
     void EnterStage(int32 Index);
-    void SendEnemy();
+    void SendEnemies();
     void OnEnemyDown();
     void Decide(bool bWon);
     void RemoveEnemies();
@@ -86,11 +86,13 @@ private:
     FSkySortieResult Result;
     int32 StageIndex = 0;
     int32 EnemiesLeft = 0;
+    /** Of those, how many are about. */
+    int32 EnemiesFlying = 0;
     int32 Kills = 0;
     float StageTime = 0.f;
     float SinceKill = 1000.f;
     float Elapsed = 0.f;
     float SinceDecided = 0.f;
-    /** Seconds until the next enemy appears; negative while one is about. */
+    /** Seconds until the next enemies appear; negative while some are about. */
     float NextEnemyIn = -1.f;
 };

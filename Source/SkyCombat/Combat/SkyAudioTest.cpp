@@ -22,7 +22,7 @@ bool FSkyEnemyEngineSoundTest::RunTest(const FString& Parameters)
         TArray<float> Samples;
     };
     // Renders a second and a half with the enemy standing at an offset (m) from the listener, and measures the last second.
-    auto Listen = [&](const FVector& Meters, float Muffle, float Speed, bool bEnemy, float ClosingSpeed = 0.f)
+    auto Listen = [&](const FVector& Meters, float Muffle, float Speed, bool bEnemy, float ClosingSpeed = 0.f, const FVector* Second = nullptr)
     {
         USkyCockpitAudio* Audio = NewObject<USkyCockpitAudio>();
         int32 SampleRate = Rate;
@@ -32,6 +32,10 @@ bool FSkyEnemyEngineSoundTest::RunTest(const FString& Parameters)
         if (bEnemy)
         {
             Audio->SetEnemy(FSkyJetCue::Make(Meters * 100.0, -Meters.GetSafeNormal() * ClosingSpeed * 100.0, 0.7f, Muffle));
+        }
+        if (Second)
+        {
+            Audio->SetEnemy(FSkyJetCue::Make(*Second * 100.0, FVector::ZeroVector, 0.7f, Muffle), 1);
         }
         FHeard Heard;
         Heard.Samples.SetNumZeroed(Block * 2 * 70);
@@ -68,6 +72,8 @@ bool FSkyEnemyEngineSoundTest::RunTest(const FString& Parameters)
     const FHeard Gone = Listen(FVector(0, 4000, 0), 0.f, 0.15f, true);
     const FHeard Cloud = Listen(FVector(0, 600, 0), 1.f, 0.15f, true);
     const FHeard FastRight = Listen(FVector(0, 600, 0), 0.f, 0.8f, true);
+    const FVector OtherSide(0, 600, 0);
+    const FHeard Both = Listen(FVector(0, -600, 0), 0.f, 0.15f, true, 0.f, &OtherSide);
     Report(TEXT("no enemy, slow"), Quiet);
     Report(TEXT("no enemy, fast"), Fast);
     Report(TEXT("left 600 m"), Left);
@@ -84,6 +90,7 @@ bool FSkyEnemyEngineSoundTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Right is heard on the right"), Right.Right > Right.Left * 1.4f);
     TestTrue(TEXT("Ahead is in the middle"), FMath::IsNearlyEqual(Ahead.Left, Ahead.Right, Ahead.Left * 0.02f));
     TestTrue(TEXT("Behind is duller than ahead"), Behind.Bright < Ahead.Bright * 0.8f);
+    TestTrue(TEXT("One on each side is heard on both"), Both.Left > Left.Right * 1.4f && Both.Right > Right.Left * 1.4f);
     TestTrue(TEXT("Farther is quieter"), Far.Right < Right.Right * 0.85f);
     TestTrue(TEXT("Beyond earshot is silent"), FMath::IsNearlyEqual(Gone.Right, Quiet.Right, Quiet.Right * 0.01f));
     TestTrue(TEXT("Cloud muffles"), Cloud.Right < Right.Right * 0.85f);

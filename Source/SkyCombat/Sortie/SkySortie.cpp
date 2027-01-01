@@ -64,7 +64,7 @@ void ASkySortie::EnterStage(int32 Index)
 {
     StageIndex = Index;
     StageTime = 0.f;
-    EnemiesLeft = 0;
+    EnemiesLeft = EnemiesFlying = 0;
     NextEnemyIn = -1.f;
     if (!Stages.IsValidIndex(Index))
     {
@@ -80,15 +80,46 @@ void ASkySortie::EnterStage(int32 Index)
     }
 }
 
-void ASkySortie::SendEnemy()
+void ASkySortie::SendEnemies()
 {
     const FSkySortieStage& Stage = Stages[StageIndex];
-    if (ASkyEnemyPawn* Enemy = GetWorld()->SpawnActor<ASkyEnemyPawn>())
+    FSkyArrival Arrival;
+    Arrival.Nearest = Stage.NearestStart;
+    Arrival.Farthest = FMath::Max(Stage.NearestStart, Stage.FarthestStart);
+    // Only the first of a stage show themselves; the others would pop up in plain view.
+    Arrival.bInView = Stage.bInView && EnemiesLeft == FMath::Max(Stage.Enemies, 1);
+    Arrival.AimAssist = Stage.Skill.AimAssist;
+    Arrival.Skill.GunRange = Stage.Skill.GunRange * 100.f;
+    Arrival.GunSpread = Stage.Skill.GunSpread;
+    Arrival.LockTime = Stage.Skill.LockTime;
+    Arrival.Skill.FireAngle = Stage.Skill.FireAngle;
+    Arrival.Skill.BurstTime = Stage.Skill.BurstTime;
+    Arrival.Skill.PauseTime = Stage.Skill.PauseTime;
+    Arrival.Skill.MissileInterval = Stage.Skill.MissileInterval;
+    Arrival.Skill.PeaceTime = Stage.PeaceTime;
+    Arrival.Skill.CloudLove = Stage.Skill.CloudChance;
+    Arrival.Skill.BrakeLove = Stage.Skill.BrakeChance;
+
+    const ASkyEnemyPawn* Leader = nullptr;
+    const int32 Count = FMath::Clamp(Stage.Together, 1, EnemiesLeft);
+    for (int32 Index = 0; Index < Count; ++Index)
     {
-        // Only the first of a stage shows itself; the others would pop up in plain view.
-        const bool bFirst = EnemiesLeft == FMath::Max(Stage.Enemies, 1);
-        Enemy->Arrive({ Stage.NearestStart, FMath::Max(Stage.NearestStart, Stage.FarthestStart), Stage.PeaceTime, Stage.bInView && bFirst });
+        ASkyEnemyPawn* Enemy = GetWorld()->SpawnActor<ASkyEnemyPawn>();
+        if (!Enemy)
+        {
+            continue;
+        }
+        if (Leader)
+        {
+            Enemy->ArriveBeside(*Leader, Index, Arrival);
+        }
+        else
+        {
+            Enemy->Arrive(Arrival);
+            Leader = Enemy;
+        }
         Enemy->GetCombatant()->OnDown.AddUObject(this, &ASkySortie::OnEnemyDown);
+        ++EnemiesFlying;
     }
 }
 
@@ -102,13 +133,14 @@ void ASkySortie::OnEnemyDown()
     }
     ++Kills;
     SinceKill = 0.f;
-    if (--EnemiesLeft > 0)
-    {
-        NextEnemyIn = GetDefault<USkySortieSettings>()->NextEnemyDelay;
-    }
-    else
+    --EnemiesFlying;
+    if (--EnemiesLeft <= 0)
     {
         EnterStage(StageIndex + 1);
+    }
+    else if (EnemiesFlying <= 0)
+    {
+        NextEnemyIn = GetDefault<USkySortieSettings>()->NextEnemyDelay;
     }
 }
 
@@ -171,7 +203,7 @@ void ASkySortie::Tick(float DeltaTime)
     }
     else if (NextEnemyIn >= 0.f && (NextEnemyIn -= DeltaTime) < 0.f)
     {
-        SendEnemy();
+        SendEnemies();
     }
 }
 

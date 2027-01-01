@@ -40,7 +40,7 @@ if __name__ == '__main__':
     with open(os.path.join(FOLDER, 'sky_state%s.json' % SUFFIX)) as file:
         states = json.load(file)
     print('%-26s %6s %7s %7s %7s %7s %7s %8s' % ('ms', 'frames', 'mean', 'median', '95%', '99%', 'max', '>%.1f' % LIMIT))
-    for name in ('straight', 'cloud', 'battle1', 'battle3', 'cloud3'):
+    for name in ('straight', 'cloud', 'battle1', 'battle2', 'cloud2'):
         header, frames = load(name)
         for column in ('FrameTime', 'GPUTime', 'GameThreadTime', 'RenderThreadTime', 'RHIThreadTime'):
             if column in header:
@@ -50,8 +50,8 @@ if __name__ == '__main__':
         place = header.index('GPUTime')
         print('  GPU time by place:')
         pairs = [(number(row[place]), state) for row, state in zip(frames, states[name])]
-        if name in ('battle3', 'cloud3'):
-            line('  3 enemies in the air', [time for time, state in pairs if state[2] == 3])
+        if name in ('battle2', 'cloud2'):
+            line('  2 enemies in the air', [time for time, state in pairs if state[2] == 2])
         line('  outside cloud', [time for time, state in pairs if state[1] <= 0])
         line('  in cloud, under 100 m', [time for time, state in pairs if 0 < state[1] < 100])
         line('  in cloud, 100 m and more', [time for time, state in pairs if state[1] >= 100])

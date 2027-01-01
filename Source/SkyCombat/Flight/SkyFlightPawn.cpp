@@ -159,6 +159,7 @@ void ASkyFlightPawn::BeginPlay()
     StartTransform = GetActorTransform();
     FlightMovement->ForwardSpeed = FlightMovement->Tuning.StartSpeed;
     Combatant->OnHit.AddUObject(this, &ASkyFlightPawn::OnHit);
+    Heard.SetNum(USkyCockpitAudio::MaxEnemies);
     Autopilot.Skill.PeaceTime = 3.f;
     Autopilot.Skill.MissileInterval = 5.f;
 
@@ -264,15 +265,97 @@ bool ASkyFlightPawn::IsBehindDarkMonitor(const FVector& Location) const
     return CockpitDamage.IsDark(GetActorTransform().InverseTransformVectorNoScale(Location - Camera->GetComponentLocation()));
 }
 
-bool ASkyFlightPawn::KnowsEnemyLocation() const
+bool ASkyFlightPawn::Sees(const USkyCombatantComponent& Enemy) const
 {
-    const USkyCombatantComponent* Enemy = Combatant->GetTarget();
-    if (!Enemy || Enemy->IsDown())
+    // Cloud works both ways, so for the others their own view of the player tells.
+    return &Enemy == Combatant->GetTarget() ? Combatant->SeesTarget() : Enemy.SeesTarget();
+}
+
+bool ASkyFlightPawn::KnowsLocation(const USkyCombatantComponent& Enemy) const
+{
+    if (Enemy.IsDown())
     {
         return false;
     }
-    return (CockpitDamage.IsWorking(ESkyInstrument::Radar) && !Enemy->IsHidden())
-        || (Combatant->SeesTarget() && !IsBehindDarkMonitor(Enemy->GetLocation()));
+    return (CockpitDamage.IsWorking(ESkyInstrument::Radar) && !Enemy.IsHidden())
+        || (Sees(Enemy) && !IsBehindDarkMonitor(Enemy.GetLocation()));
+}
+
+bool ASkyFlightPawn::IsBeingLocked() const
+{
+    if (Battlefield && !Combatant->IsDown())
+    {
+        for (const USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Combatant))
+        {
+            if (!Enemy->IsDown() && Enemy->GetLock() > 0.4f)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+double ASkyFlightPawn::GetTargetCost(const USkyCombatantComponent& Enemy) const
+{
+    const FVector To = (Enemy.GetLocation() - Combatant->GetLocation()).GetSafeNormal();
+    return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(To | Combatant->GetNose(), -1.0, 1.0))) + (KnowsLocation(Enemy) ? 0.0 : 90.0);
+}
+
+void ASkyFlightPawn::UpdateTarget(float DeltaTime)
+{
+    if (!Battlefield)
+    {
+        return;
+    }
+    KeepTargetTime -= DeltaTime;
+    USkyCombatantComponent* Current = Combatant->GetTarget();
+    USkyCombatantComponent* Best = nullptr;
+    double BestCost = 0.0;
+    for (USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Combatant))
+    {
+        const double Cost = GetTargetCost(*Enemy);
+        if (!Enemy->IsDown() && (!Best || Cost < BestCost))
+        {
+            Best = Enemy;
+            BestCost = Cost;
+        }
+    }
+    if (!Current || Current->IsDown())
+    {
+        if (Best)
+        {
+            Combatant->SetTarget(Best);
+        }
+        KeepTargetTime = BetterTargetTime = 0.f;
+        return;
+    }
+    // Clearly better, and for a moment, or it would flicker between two that fly side by side.
+    const bool bBusy = KeepTargetTime > 0.f || bTracking || Combatant->GetLock() > 0.f;
+    const bool bBetter = !bBusy && Best && Best != Current && BestCost + 15.0 < GetTargetCost(*Current);
+    BetterTargetTime = bBetter ? BetterTargetTime + DeltaTime : 0.f;
+    if (BetterTargetTime > 0.4f)
+    {
+        Combatant->SetTarget(Best);
+        BetterTargetTime = 0.f;
+    }
+}
+
+void ASkyFlightPawn::SwitchTarget()
+{
+    if (!Battlefield)
+    {
+        return;
+    }
+    ASkyBattlefield::FCombatants Enemies = Battlefield->GetFoes(*Combatant);
+    Enemies.RemoveAll([](const USkyCombatantComponent* Enemy) { return Enemy->IsDown(); });
+    if (Enemies.Num() > 1)
+    {
+        Combatant->SetTarget(Enemies[(Enemies.Find(Combatant->GetTarget()) + 1) % Enemies.Num()]);
+        // Long enough to turn all the way round to it.
+        KeepTargetTime = 8.f;
+        BetterTargetTime = 0.f;
+    }
 }
 
 void ASkyFlightPawn::UpdateCombat(float DeltaTime)
@@ -303,6 +386,14 @@ void ASkyFlightPawn::UpdateCombat(float DeltaTime)
         FlightMovement->SetRollInput(0.35f);
         return;
     }
+
+    const bool bSwitch = GetInputValue(SwitchAction) > 0.5f;
+    if (bSwitch && !bSwitchHeld)
+    {
+        SwitchTarget();
+    }
+    bSwitchHeld = bSwitch;
+    UpdateTarget(DeltaTime);
 
     const bool bMissile = GetInputValue(MissileAction) > 0.5f;
     if (CVarAutopilot.GetValueOnGameThread() && Battlefield)
@@ -349,9 +440,24 @@ FString ASkyFlightPawn::GetCombatReport() const
             One.SeesTarget(), One.IsHidden(), One.GetLock(), Off, Ice, One.GetVelocity().Size() / 100.0);
     };
     const USkyFlightMovementComponent* EnemyMovement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
-    const FSkyJetCue Heard = HearEnemy();
-    return FString::Printf(TEXT("ME %s | FOE %s | %s | hear=%.2f right=%.2f ahead=%.2f pitch=%.2f"), *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport(),
-        Heard.Level, Heard.Right, Heard.Ahead, Heard.Pitch);
+    const FSkyJetCue Cue = Hear(*Enemy);
+    return FString::Printf(TEXT("target=%s | ME %s | FOE %s | %s | hear=%.2f right=%.2f ahead=%.2f pitch=%.2f"), *EnemyPawn->GetName(), *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport(),
+        Cue.Level, Cue.Right, Cue.Ahead, Cue.Pitch);
+}
+
+int32 ASkyFlightPawn::GetMissilesLeft() const
+{
+    return Combatant->GetMissiles();
+}
+
+int32 ASkyFlightPawn::GetBulletsLeft() const
+{
+    return Combatant->GetBullets();
+}
+
+bool ASkyFlightPawn::IsInCloud() const
+{
+    return Combatant->IsHidden();
 }
 
 bool ASkyFlightPawn::IsShotDown() const
@@ -378,27 +484,27 @@ void ASkyFlightPawn::StartOver()
     HeadOffset = ShakeOffset = FVector::ZeroVector;
     HeadLeadYaw = TurnVignette = 0.f;
     bRecentering = bTracking = false;
+    KeepTargetTime = BetterTargetTime = 0.f;
     StickPosition = FVector2D::ZeroVector;
     // So that the first picture after the results is right already.
     ApplyCamera();
     UpdateMonitors();
 }
 
-FSkyJetCue ASkyFlightPawn::HearEnemy() const
+FSkyJetCue ASkyFlightPawn::Hear(const USkyCombatantComponent& Enemy) const
 {
-    const USkyCombatantComponent* Enemy = Combatant->GetTarget();
-    const APawn* EnemyPawn = Enemy ? Cast<APawn>(Enemy->GetOwner()) : nullptr;
-    // Hidden once it has blown up, until the next one arrives.
+    const APawn* EnemyPawn = Cast<APawn>(Enemy.GetOwner());
+    // Hidden once it has blown up.
     if (!EnemyPawn || EnemyPawn->IsHidden())
     {
         return FSkyJetCue();
     }
     const USkyFlightMovementComponent* Movement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
     const FTransform Head = Camera->GetComponentTransform();
-    return FSkyJetCue::Make(Head.InverseTransformVectorNoScale(Enemy->GetLocation() - Head.GetLocation()),
-        Head.InverseTransformVectorNoScale(Enemy->GetVelocity() - Combatant->GetVelocity()),
+    return FSkyJetCue::Make(Head.InverseTransformVectorNoScale(Enemy.GetLocation() - Head.GetLocation()),
+        Head.InverseTransformVectorNoScale(Enemy.GetVelocity() - Combatant->GetVelocity()),
         Movement ? Movement->GetThrottle() : 0.5f,
-        FMath::Max(Enemy->GetCloudDensity(), Combatant->SeesTarget() ? 0.f : 0.6f));
+        FMath::Max(Enemy.GetCloudDensity(), Sees(Enemy) ? 0.f : 0.6f));
 }
 
 void ASkyFlightPawn::UpdateAudio()
@@ -409,7 +515,21 @@ void ASkyFlightPawn::UpdateAudio()
     Audio->Cloud = CloudDensity;
     Audio->Lock = Combatant->GetLock();
     Audio->bGun = Combatant->IsFiring();
-    Audio->SetEnemy(HearEnemy());
+    if (Battlefield)
+    {
+        for (USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Combatant))
+        {
+            const int32 Free = Heard.IndexOfByPredicate([](const TWeakObjectPtr<USkyCombatantComponent>& One) { return !One.IsValid(); });
+            if (!Heard.Contains(Enemy) && Free != INDEX_NONE)
+            {
+                Heard[Free] = Enemy;
+            }
+        }
+    }
+    for (int32 Index = 0; Index < USkyCockpitAudio::MaxEnemies; ++Index)
+    {
+        Audio->SetEnemy(Heard[Index].IsValid() ? Hear(*Heard[Index]) : FSkyJetCue(), Index);
+    }
     if (Combatant->MissilesFired != MissilesSeen)
     {
         MissilesSeen = Combatant->MissilesFired;
@@ -417,9 +537,7 @@ void ASkyFlightPawn::UpdateAudio()
     }
     if (Battlefield)
     {
-        const USkyCombatantComponent* Enemy = Combatant->GetTarget();
-        const bool bLockedOn = Enemy && Enemy->GetLock() > 0.4f && !Combatant->IsDown();
-        Audio->Warning = !CockpitDamage.IsWorking(ESkyInstrument::Warning) ? 0 : Battlefield->FindThreat(Combatant) ? 2 : bLockedOn ? 1 : 0;
+        Audio->Warning = !CockpitDamage.IsWorking(ESkyInstrument::Warning) ? 0 : Battlefield->FindThreat(Combatant) ? 2 : IsBeingLocked() ? 1 : 0;
         if (Battlefield->Explosions != ExplosionsSeen)
         {
             ExplosionsSeen = Battlefield->Explosions;
@@ -467,7 +585,7 @@ void ASkyFlightPawn::UpdateLook(float DeltaTime)
     const float PitchDelta = GetInputValue(MouseLookPitchAction) * MouseLookSensitivity;
 
     const USkyCombatantComponent* Enemy = Combatant->GetTarget();
-    if (GetInputValue(TrackAction) > 0.5f && KnowsEnemyLocation())
+    if (GetInputValue(TrackAction) > 0.5f && Enemy && KnowsLocation(*Enemy))
     {
         bTracking = true;
         const FRotator Wanted = GetActorTransform().InverseTransformVectorNoScale(Enemy->GetLocation() - Camera->GetComponentLocation()).Rotation();
@@ -635,6 +753,9 @@ void ASkyFlightPawn::EnsureInputCreated()
     TrackAction = MakeAction(TEXT("Track"));
     Map(TrackAction, EKeys::Gamepad_FaceButton_Top);
     Map(TrackAction, EKeys::F);
+    SwitchAction = MakeAction(TEXT("Switch"));
+    Map(SwitchAction, EKeys::Gamepad_FaceButton_Left);
+    Map(SwitchAction, EKeys::R);
 }
 
 void ASkyFlightPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -645,7 +766,7 @@ void ASkyFlightPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
     UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
     for (const UInputAction* Action : { PitchAction.Get(), RollAction.Get(), YawAction.Get(), TurnAction.Get(), ThrottleAction.Get(), BrakeAction.Get(),
         MouseLookYawAction.Get(), MouseLookPitchAction.Get(), RecenterAction.Get(),
-        FireAction.Get(), MissileAction.Get(), TrackAction.Get() })
+        FireAction.Get(), MissileAction.Get(), TrackAction.Get(), SwitchAction.Get() })
     {
         Input->BindActionValue(Action);
     }

@@ -163,11 +163,42 @@ void ASkyBattlefield::Register(USkyCombatantComponent* Combatant)
     {
         if (Other.IsValid() && Other->bPlayerSide != Combatant->bPlayerSide)
         {
-            Combatant->SetTarget(Other.Get());
-            Other->SetTarget(Combatant);
+            // Enemies only ever have the player; the player picks among them.
+            USkyCombatantComponent* Player = Combatant->bPlayerSide ? Combatant : Other.Get();
+            USkyCombatantComponent* Enemy = Combatant->bPlayerSide ? Other.Get() : Combatant;
+            Enemy->SetTarget(Player);
+            if (!Player->GetTarget() || Player->GetTarget()->IsDown())
+            {
+                Player->SetTarget(Enemy);
+            }
         }
     }
     Combatants.AddUnique(Combatant);
+}
+
+ASkyBattlefield::FCombatants ASkyBattlefield::GetFoes(const USkyCombatantComponent& Self) const
+{
+    return GetSide(!Self.bPlayerSide);
+}
+
+ASkyBattlefield::FCombatants ASkyBattlefield::GetSide(bool bPlayerSide) const
+{
+    FCombatants Found;
+    for (const TWeakObjectPtr<USkyCombatantComponent>& Weak : Combatants)
+    {
+        if (USkyCombatantComponent* Other = Weak.Get(); Other && Other->bPlayerSide == bPlayerSide)
+        {
+            Found.Add(Other);
+        }
+    }
+    return Found;
+}
+
+ASkyBattlefield::FCombatants ASkyBattlefield::GetMates(const USkyCombatantComponent& Self) const
+{
+    FCombatants Found = GetSide(Self.bPlayerSide);
+    Found.RemoveAll([&](const USkyCombatantComponent* Other) { return Other == &Self || Other->IsDown(); });
+    return Found;
 }
 
 void ASkyBattlefield::Unregister(USkyCombatantComponent* Combatant)
@@ -198,8 +229,7 @@ bool ASkyBattlefield::IsClearBetween(const FVector& From, const FVector& To) con
 
 void ASkyBattlefield::FireBullet(USkyCombatantComponent* Shooter, const FVector& Location, const FVector& Velocity)
 {
-    const APawn* Pawn = Cast<APawn>(Shooter->GetOwner());
-    Bullets.Add({ Shooter, Location, Velocity, BulletLife, Pawn && Pawn->IsPlayerControlled() });
+    Bullets.Add({ Shooter, Location, Velocity, BulletLife, Shooter->bPlayerSide });
 }
 
 void ASkyBattlefield::FireMissile(USkyCombatantComponent* Shooter, USkyCombatantComponent* Target, const FVector& Location, const FVector& Direction, double Speed)
@@ -207,6 +237,7 @@ void ASkyBattlefield::FireMissile(USkyCombatantComponent* Shooter, USkyCombatant
     FSkyMissile& Missile = Missiles.AddDefaulted_GetRef();
     Missile.Shooter = Shooter;
     Missile.Target = Target;
+    Missile.bFriendly = Shooter->bPlayerSide;
     Missile.Location = Location;
     Missile.Direction = Direction;
     Missile.Speed = Speed + 4000.0;
@@ -297,7 +328,7 @@ void ASkyBattlefield::UpdateBullets(float DeltaTime)
         for (const TWeakObjectPtr<USkyCombatantComponent>& Weak : Combatants)
         {
             USkyCombatantComponent* Other = Weak.Get();
-            if (bDone || !Other || Other == Bullet.Shooter.Get() || Other->IsDown())
+            if (bDone || !Other || Other->bPlayerSide == Bullet.bFriendly || Other->IsDown())
             {
                 continue;
             }
@@ -374,7 +405,7 @@ void ASkyBattlefield::UpdateMissiles(float DeltaTime)
         for (const TWeakObjectPtr<USkyCombatantComponent>& Weak : Combatants)
         {
             USkyCombatantComponent* Other = Weak.Get();
-            if (bDone || !Other || Other == Missile.Shooter.Get() || Other->IsDown())
+            if (bDone || !Other || Other->bPlayerSide == Missile.bFriendly || Other->IsDown())
             {
                 continue;
             }

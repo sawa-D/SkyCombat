@@ -25,7 +25,11 @@ USkySortieSettings::USkySortieSettings()
     First.bInView = true;
     First.PeaceTime = 9.f;
     Wait(TEXT("敵編隊接近"), TEXT("編隊戦に備えよ"));
-    Fight(TEXT("編隊戦"), TEXT("敵編隊を撃墜せよ"), 3);
+    FSkySortieStage& Formation = Fight(TEXT("編隊戦"), TEXT("敵編隊を撃墜せよ"), 2);
+    Formation.Together = 2;
+    // Two guns at once would be too much, so they aim worse; more missiles instead, which cloud helps against.
+    Formation.Skill.AimAssist = 0.f;
+    Formation.Skill.MissileInterval = 7.f;
     Wait(TEXT("強敵接近"), TEXT("決戦に備えよ"));
     Fight(TEXT("ボス戦"), TEXT("ボスを撃墜せよ"), 1);
 }

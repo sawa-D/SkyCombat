@@ -87,7 +87,8 @@ public:
     // --- State ---
 
     USkyCombatantComponent* GetTarget() const { return Target.Get(); }
-    void SetTarget(USkyCombatantComponent* NewTarget) { Target = NewTarget; }
+    /** A new target has to be seen and locked on to afresh. */
+    void SetTarget(USkyCombatantComponent* NewTarget);
     /** The target is not hidden by cloud. */
     bool SeesTarget() const { return bSeesTarget; }
     /** Radar loses an aircraft inside thick cloud. */

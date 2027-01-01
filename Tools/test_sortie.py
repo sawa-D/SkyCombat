@@ -43,6 +43,18 @@ def music():
     return None
 
 
+def target():
+    """Name of the enemy aimed at."""
+    found = re.search(r'target=(\S+)', pawn().get_combat_report())
+    return found.group(1) if found else None
+
+
+def gap():
+    """Distance between two enemies in the air (m); large when there are not two."""
+    places = [enemy.get_actor_location() for enemy in live(unreal.SkyEnemyPawn) if not enemy.get_editor_property('hidden')]
+    return (places[0] - places[1]).length() / 100.0 if len(places) == 2 else 1e9
+
+
 def press(name):
     key = unreal.Key()
     key.import_text(name)
@@ -178,20 +190,50 @@ def run():
     yield
     check_fresh('retry after winning', first)
 
+    # Two at the same time.
+    for _ in range(3):
+        console('sky.SkipStage')
+        yield
+    yield from wait(0.5)
+    check('two enemies come together', sortie()['flying'] == '2' and sortie()['left'] == '2', str(sortie()))
+    check('side by side', 200.0 < gap() < 900.0, '%.0f m' % gap())
+    yield from wait(1.5)
+    enemies = live(unreal.SkyEnemyPawn)
+    shot('6_two')
+    first_target = target()
+    pawn().switch_target()
+    yield from wait(0.5)
+    second_target = target()
+    check('the button aims at the other', {first_target, second_target} == {enemy.get_name() for enemy in enemies}, '%s %s' % (first_target, second_target))
+    [enemy for enemy in enemies if enemy.get_name() == second_target][0].shoot_down()
+    yield from wait(0.5)
+    check('one down: the aim moves to the other', target() == first_target and sortie()['left'] == '1' and sortie()['stage'] == '3', str(sortie()))
+    [enemy for enemy in live(unreal.SkyEnemyPawn) if enemy.get_name() == first_target][0].shoot_down()
+    yield from wait(0.5)
+    check('both down: next stage', sortie()['stage'] == '4' and sortie()['kills'] == '2', str(sortie()))
+    press('P')
+    press('Down')
+    press('Enter')
+    yield
+    check_fresh('retry after two enemies', first)
+
     # For real: the computer flies, up to the results, whoever wins.
     console('sky.Autopilot 1')
     for attempt in range(1):
-        most, began = 0, time.time()
+        most, nearest, began = 0, 1e9, time.time()
         while controller().get_menu() != unreal.SkyMenu.RESULT and time.time() - began < 900:
             most = max(most, int(sortie()['flying']))
+            nearest = min(nearest, gap())
             yield
         result = sortie()
         unreal.log('SORTIE played: %s' % result)
         check('flown sortie %d reaches the results' % (attempt + 1), result['state'] == 'result')
-        check('one enemy at a time', most == 1, str(most))
-        check('kills fit the outcome', (result['shot'] == '5') if result['won'] == '1' else int(result['shot']) < 5, str(result))
+        unreal.log('SORTIE nearest the two enemies came to each other: %.0f m' % nearest)
+        check('never more than two', most <= 2, str(most))
+        check('the two do not collide', nearest > 40.0, '%.0f m' % nearest)
+        check('kills fit the outcome', (result['shot'] == '4') if result['won'] == '1' else int(result['shot']) < 4, str(result))
         yield from wait(1.5)
-        shot('6_flown%d' % (attempt + 1))
+        shot('7_flown%d' % (attempt + 1))
         yield from wait(1.0)
         press('Enter')
         yield

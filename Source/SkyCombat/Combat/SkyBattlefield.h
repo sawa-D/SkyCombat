@@ -68,6 +68,8 @@ struct FSkyMissile
     /** Seconds the target has been hidden by cloud. */
     float BlindTime = 0.f;
     float SightTimer = 0.f;
+    /** Fired by the player. */
+    bool bFriendly = false;
     /** Where its smoke trail ends so far. */
     FVector TrailEnd = FVector::ZeroVector;
 };
@@ -99,6 +101,12 @@ public:
     void Register(USkyCombatantComponent* Combatant);
     void Unregister(USkyCombatantComponent* Combatant);
 
+    using FCombatants = TArray<USkyCombatantComponent*, TInlineAllocator<8>>;
+    /** Everyone on the other side, including those shot down and still falling. */
+    FCombatants GetFoes(const USkyCombatantComponent& Self) const;
+    /** The others on the same side that are still flying. */
+    FCombatants GetMates(const USkyCombatantComponent& Self) const;
+
     float GetCloudDensity(const FVector& Location) const;
     /** False when there is enough cloud between two points to hide one from the other. */
     bool IsClearBetween(const FVector& From, const FVector& To) const;
@@ -128,6 +136,8 @@ protected:
     virtual void BeginPlay() override;
 
 private:
+    FCombatants GetSide(bool bPlayerSide) const;
+
     void UpdateBullets(float DeltaTime);
     void UpdateMissiles(float DeltaTime);
 

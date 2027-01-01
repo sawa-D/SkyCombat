@@ -1,4 +1,4 @@
-"""Measures how long frames take in straight flight, inside cloud, and fighting one and three enemies. Changes nothing in the project.
+"""Measures how long frames take in straight flight, inside cloud, and fighting one and two enemies. Changes nothing in the project.
 
 Set SKY_FPS_CAP to 60 to see how evenly frames come, as when playing. Without it nothing holds the game back: that shows
 the true GPU time, but the frame times are of no use, because off screen the game runs ahead of the GPU and then waits in jerks.
@@ -26,8 +26,8 @@ PHASES = [
     ('straight', 0, 'start', 6, 25),
     ('cloud', 0, 'cloud', 6, 25),
     ('battle1', 1, 'battle', 6, 70),
-    ('battle3', 3, 'battle', 6, 100),
-    ('cloud3', 3, 'cloud', 6, 25),
+    ('battle2', 2, 'battle', 6, 100),
+    ('cloud2', 2, 'cloud', 6, 25),
 ]
 
 state = {'index': -1, 'began': 0.0, 'capturing': False, 'start': None, 'path': None, 'profiled': False}
@@ -110,6 +110,9 @@ def tick(delta):
     elapsed = now - state['began']
     if pawn.is_shot_down():
         pawn.start_over()
+    # Those shot down are replaced at once, or most of the time nobody would be about.
+    for _ in range(enemies - len([foe for foe in live(unreal.SkyEnemyPawn) if not foe.get_editor_property('hidden')])):
+        console(pawn, 'summon /Script/SkyCombat.SkyEnemyPawn')
     if flight != 'battle':
         pawn.get_movement_component().set_editor_property('forward_speed', SPEED)
     if state['capturing']:
@@ -125,7 +128,7 @@ def tick(delta):
     if not state['capturing'] and settle <= elapsed < settle + measure:
         state['capturing'] = True
         records[name] = []
-        if len(live(unreal.SkyEnemyPawn)) != enemies:
+        if len(live(unreal.SkyEnemyPawn)) < enemies:
             unreal.log_error('PERF stopped: %d enemies instead of %d' % (len(live(unreal.SkyEnemyPawn)), enemies))
             unreal.unregister_slate_post_tick_callback(handle)
             finish(pawn)

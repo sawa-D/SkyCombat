@@ -74,14 +74,35 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Combat")
     bool IsShotDown() const;
 
+    // For test scripts.
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    int32 GetBreaks() const { return CockpitDamage.GetBreaks(); }
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    int32 GetMissilesLeft() const;
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    int32 GetBulletsLeft() const;
+    /** Deep enough to be hidden. */
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    bool IsInCloud() const;
+
     /** State of the fight in one line, for test scripts. */
     UFUNCTION(BlueprintCallable, Category = "Combat")
     FString GetCombatReport() const;
 
     const FSkyCockpitDamage& GetCockpitDamage() const { return CockpitDamage; }
 
-    /** Whether the player can tell where the enemy is: on a working monitor and not behind cloud, or on the radar. */
-    bool KnowsEnemyLocation() const;
+    /** Whether the player can tell where an enemy is: on a working monitor and not behind cloud, or on the radar. */
+    bool KnowsLocation(const USkyCombatantComponent& Enemy) const;
+
+    /** No cloud hides this enemy. */
+    bool Sees(const USkyCombatantComponent& Enemy) const;
+
+    /** An enemy, not necessarily the one aimed at, is about to have a lock. */
+    bool IsBeingLocked() const;
+
+    /** Aims at the next enemy, and stays with it for a while. */
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    void SwitchTarget();
 
     /** The monitor showing this place is dark. */
     bool IsBehindDarkMonitor(const FVector& Location) const;
@@ -169,7 +190,12 @@ private:
     void UpdateCombat(float DeltaTime);
 
     void UpdateAudio();
-    FSkyJetCue HearEnemy() const;
+    FSkyJetCue Hear(const USkyCombatantComponent& Enemy) const;
+
+    /** Aims at the enemy nearest to the nose, unless busy with one or told otherwise. */
+    void UpdateTarget(float DeltaTime);
+    /** How far (deg) an enemy is from the nose; more when its place is unknown. */
+    double GetTargetCost(const USkyCombatantComponent& Enemy) const;
 
     /** Wets the monitors deep inside cloud and dries them outside. */
     void UpdateWater(float DeltaTime);
@@ -223,6 +249,9 @@ private:
     TObjectPtr<UInputAction> TrackAction;
 
     UPROPERTY(Transient)
+    TObjectPtr<UInputAction> SwitchAction;
+
+    UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> MonitorMaterial;
 
     UPROPERTY(Transient)
@@ -254,6 +283,13 @@ private:
     bool bStopped = false;
     bool bCrashed = false;
     bool bMissileHeld = false;
+    bool bSwitchHeld = false;
+    /** Seconds during which the chosen target is kept whatever happens. */
+    float KeepTargetTime = 0.f;
+    /** Seconds another enemy has been the better target. */
+    float BetterTargetTime = 0.f;
+    /** Which enemy each engine sound belongs to. */
+    TArray<TWeakObjectPtr<USkyCombatantComponent>> Heard;
     bool bTracking = false;
     int32 HitsSeen = 0;
     int32 MissilesSeen = 0;
