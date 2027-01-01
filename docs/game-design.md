@@ -120,7 +120,8 @@
   - 音はすべて `USkyCockpitAudio` がその場で合成する。煙と光のマテリアルは `Tools/build_combat_materials.py` で作る
   - 調整用：コンソールで `sky.Autopilot 1` にすると、コンピューターが自機を操縦する
 - 段階5：モニターと表示の故障を実装（`FSkyCockpitDamage` と `M_Monitors`）。「壊れても遊べて、緊張感が増すか」は未判定
-  - 代わりの手がかりのうち、敵機のエンジン音は未着手
+  - 敵機のエンジン音：視線の向きを基準に、敵のいる側の耳から聞こえる。後ろではこもり、近づくと大きく高くなる。届くのは 3.5km まで。雲を挟むと弱くこもる。大きさは `USkyCockpitAudio` の `EnemyEngineLoudness`（0 でなし）。聞き取りやすさは未判定
+  - 音の確認：自動テスト `SkyCombat.Sound` で左右・前後・距離の差を測る。聞き本は `Saved/SoundTest/EnemyEngine.wav` に書き出す
 - 見た目：敵機・操縦桿・台を自作のモデルに置き換え。敵は暗い灰色に赤い差し色、翼端から2本の航跡。操縦桿は操作に合わせて動く（左がスロットル、右が操縦）
   - 形は `Tools/blender/build_models.py`（Blender 5.2 で実行）、取り込みと塗装は `Tools/import_models.py`。置き場所は `/Game/Models`
 - 敵は離れると加速して追いつく。濃い雲の中にいる間だけ、相手の位置を見失う

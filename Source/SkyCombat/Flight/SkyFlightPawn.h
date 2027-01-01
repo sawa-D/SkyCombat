@@ -18,6 +18,7 @@ class UPostProcessComponent;
 class ASkyBattlefield;
 class ASkyCloudscape;
 class USkyCockpitAudio;
+struct FSkyJetCue;
 class USkyCombatantComponent;
 class USceneComponent;
 class UStaticMesh;
@@ -164,6 +165,7 @@ private:
     void StartOver();
 
     void UpdateAudio();
+    FSkyJetCue HearEnemy() const;
 
     /** Wets the monitors deep inside cloud and dries them outside. */
     void UpdateWater(float DeltaTime);

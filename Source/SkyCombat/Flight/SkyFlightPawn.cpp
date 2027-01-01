@@ -354,7 +354,9 @@ FString ASkyFlightPawn::GetCombatReport() const
             One.SeesTarget(), One.IsHidden(), One.GetLock(), Off, Ice, One.GetVelocity().Size() / 100.0);
     };
     const USkyFlightMovementComponent* EnemyMovement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
-    return FString::Printf(TEXT("kills=%d | ME %s | FOE %s | %s"), EnemyPawn->TimesDowned, *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport());
+    const FSkyJetCue Heard = HearEnemy();
+    return FString::Printf(TEXT("kills=%d | ME %s | FOE %s | %s | hear=%.2f right=%.2f ahead=%.2f pitch=%.2f"), EnemyPawn->TimesDowned, *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport(),
+        Heard.Level, Heard.Right, Heard.Ahead, Heard.Pitch);
 }
 
 void ASkyFlightPawn::StartOver()
@@ -375,6 +377,23 @@ void ASkyFlightPawn::StartOver()
     Autopilot.Reset();
 }
 
+FSkyJetCue ASkyFlightPawn::HearEnemy() const
+{
+    const USkyCombatantComponent* Enemy = Combatant->GetTarget();
+    const APawn* EnemyPawn = Enemy ? Cast<APawn>(Enemy->GetOwner()) : nullptr;
+    // Hidden once it has blown up, until the next one arrives.
+    if (!EnemyPawn || EnemyPawn->IsHidden())
+    {
+        return FSkyJetCue();
+    }
+    const USkyFlightMovementComponent* Movement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
+    const FTransform Head = Camera->GetComponentTransform();
+    return FSkyJetCue::Make(Head.InverseTransformVectorNoScale(Enemy->GetLocation() - Head.GetLocation()),
+        Head.InverseTransformVectorNoScale(Enemy->GetVelocity() - Combatant->GetVelocity()),
+        Movement ? Movement->GetThrottle() : 0.5f,
+        FMath::Max(Enemy->GetCloudDensity(), Combatant->SeesTarget() ? 0.f : 0.6f));
+}
+
 void ASkyFlightPawn::UpdateAudio()
 {
     Audio->Speed = FlightMovement->GetSpeedFraction();
@@ -383,6 +402,7 @@ void ASkyFlightPawn::UpdateAudio()
     Audio->Cloud = CloudDensity;
     Audio->Lock = Combatant->GetLock();
     Audio->bGun = Combatant->IsFiring();
+    Audio->SetEnemy(HearEnemy());
     if (Combatant->MissilesFired != MissilesSeen)
     {
         MissilesSeen = Combatant->MissilesFired;

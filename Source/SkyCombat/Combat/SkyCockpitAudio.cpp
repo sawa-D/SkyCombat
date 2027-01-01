@@ -1,18 +1,35 @@
 #include "SkyCockpitAudio.h"
 
+namespace
+{
+    /** What the engine gives each speaker of a one-channel sound, which the loudness of everything here was set for. */
+    constexpr float SpeakerLevel = 0.5f;
+}
+
 USkyCockpitAudio::USkyCockpitAudio(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
 {
-    NumChannels = 1;
+    NumChannels = 2;
     bAllowSpatialization = false;
     bAutoActivate = true;
 }
 
 bool USkyCockpitAudio::Init(int32& SampleRate)
 {
-    NumChannels = 1;
+    NumChannels = 2;
     Rate = FMath::Max(SampleRate, 8000);
+    EnemyEngine.Init(Rate);
     return true;
+}
+
+void USkyCockpitAudio::SetEnemy(const FSkyJetCue& Cue)
+{
+    EnemyLevel = Cue.Level * EnemyEngineLoudness;
+    EnemyRight = Cue.Right;
+    EnemyAhead = Cue.Ahead;
+    EnemyPitch = Cue.Pitch;
+    EnemyThrottle = Cue.Throttle;
+    EnemyMuffle = Cue.Muffle;
 }
 
 float USkyCockpitAudio::Random()
@@ -44,8 +61,9 @@ int32 USkyCockpitAudio::OnGenerateAudio(float* OutAudio, int32 NumSamples)
     const float GunPole = Pole(1400.f), BoomPole = Pole(130.f), LaunchPole = Pole(900.f), EnginePole = Pole(180.f);
     const float WindTop = Pole(FMath::Lerp(500.f, 2600.f, SmoothSpeed) * (1.f - 0.5f * SmoothCloud) + 900.f * SmoothLoad);
     const float WindBottom = Pole(160.f);
+    EnemyEngine.Aim({ EnemyLevel.load(), EnemyRight.load(), EnemyAhead.load(), EnemyPitch.load(), EnemyThrottle.load(), EnemyMuffle.load() });
 
-    for (int32 Index = 0; Index < NumSamples; ++Index)
+    for (int32 Index = 0; Index + 1 < NumSamples; Index += 2)
     {
         SmoothSpeed += (TargetSpeed - SmoothSpeed) * Glide;
         SmoothThrottle += (TargetThrottle - SmoothThrottle) * Glide;
@@ -130,7 +148,12 @@ int32 USkyCockpitAudio::OnGenerateAudio(float* OutAudio, int32 NumSamples)
         TonePhase = FMath::Frac(TonePhase + Pitch * Step);
         Out += FMath::Sin(TonePhase * UE_TWO_PI) * ToneLevel;
 
-        OutAudio[Index] = FMath::Tanh(Out * 1.6f) * Loudness;
+        // Only the enemy has a direction; everything else is in the middle.
+        float Left = Out, Right = Out;
+        const float NoiseA = Random(), NoiseB = Random();
+        EnemyEngine.Next(NoiseA, NoiseB, Left, Right);
+        OutAudio[Index] = FMath::Tanh(Left * 1.6f) * Loudness * SpeakerLevel;
+        OutAudio[Index + 1] = FMath::Tanh(Right * 1.6f) * Loudness * SpeakerLevel;
     }
     return NumSamples;
 }
