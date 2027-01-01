@@ -7,6 +7,9 @@ Saved/
 Plugins/**/Binaries/
 Plugins/**/Intermediate/
 
+# BGM（無料版の音源。再配布を避けるため公開リポジトリに入れない。Tools/import_music.py で取り込む）
+Content/Music/
+
 # Visual Studio / Rider（生成物）
 .vs/
 .idea/

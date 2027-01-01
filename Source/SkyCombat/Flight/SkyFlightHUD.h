@@ -36,6 +36,9 @@ private:
     void DrawTarget(const ASkyFlightPawn& Pawn, float Scale);
     void DrawMessages(const ASkyFlightPawn& Pawn, float Scale);
 
+    /** Title of the music, slanted, above the right stick. Its letters arrive and leave one by one as the music sets in. */
+    void DrawMusicCredit(float Scale);
+
     /** A mark on the radar; things out of range stay on the rim. */
     void DrawBlip(const APawn& Pawn, const FVector& Location, const FVector2D& Center, float Size, float Scale);
 

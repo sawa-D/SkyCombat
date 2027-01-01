@@ -1,10 +1,13 @@
-// Default game mode: starts the player in the air in an ASkyFlightPawn.
+// Default game mode: starts the player in the air in an ASkyFlightPawn and plays the music.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "SkyCombatGameMode.generated.h"
+
+class UAudioComponent;
+class USoundBase;
 
 UCLASS()
 class SKYCOMBAT_API ASkyCombatGameMode : public AGameModeBase
@@ -18,9 +21,33 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0"))
     float StartAltitude = 30000.f;
 
-    /** Adds the enemy. */
+    /** Plays over and over. Made by Tools/import_music.py; not in Git, because it may not be passed on. */
+    UPROPERTY(EditAnywhere, Category = "Music")
+    TSoftObjectPtr<USoundBase> Music;
+
+    /** Title of the piece. Its terms of use ask for it to be shown. */
+    UPROPERTY(EditAnywhere, Category = "Music")
+    FString MusicCredit = TEXT("\u305F\u3063\u305F\u305D\u308C\u3060\u3051\u306E\u7269\u8A9E"); // たったそれだけの物語
+
+    /** Loudness with sky.MusicVolume at 1. Low, because the recording is far louder than the cockpit and must not cover the enemy's engine. */
+    UPROPERTY(EditAnywhere, Category = "Music", meta = (ClampMin = "0", ClampMax = "1"))
+    float MusicLoudness = 0.18f;
+
+    /** What to credit on screen, or empty when there is no music. */
+    FString GetMusicCredit() const;
+
+    virtual void Tick(float DeltaTime) override;
+
+    /** Adds the enemy and starts the music. */
     virtual void StartPlay() override;
 
 protected:
     virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
+
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<UAudioComponent> MusicPlayer;
+
+    bool bHasMusic = false;
+    float PlayedVolume = -1.f;
 };

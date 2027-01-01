@@ -2,6 +2,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
 #include "Fonts/FontMeasure.h"
@@ -12,6 +13,7 @@
 #include "../Combat/SkyBattlefield.h"
 #include "../Combat/SkyCombatantComponent.h"
 #include "../Sky/SkyCloudscape.h"
+#include "SkyCombatGameMode.h"
 #include "SkyFlightMovementComponent.h"
 #include "SkyFlightPawn.h"
 #include "UObject/ConstructorHelpers.h"
@@ -38,6 +40,13 @@ namespace
     constexpr float HorizonEndTick = 10.f;
     /** The horizon line stops this far from the reticle, so up and down stay readable at steep angles. */
     constexpr float HorizonMaxDistance = 200.f;
+    /** Title of the music: when it appears, and how long after that it starts to leave (s). */
+    constexpr double CreditStart = 1.5;
+    constexpr double CreditEnd = 7.5;
+    constexpr float CreditSize = 19.f;
+    /** Clear of the right stick. */
+    constexpr float CreditFromBottom = 222.f;
+    constexpr float CreditSlant = 0.22f;
     constexpr float OutlineWidth = 1.5f;
     constexpr float OutlineOpacity = 0.25f;
 
@@ -93,6 +102,65 @@ void ASkyFlightHUD::DrawHUD()
         DrawIceGauge(FlightPawn->GetIce(), CenterX - (RadarRadius + 32.f) * Scale, Radar.Y, Scale);
         DrawCombat(*FlightPawn, Radar, Scale);
     }
+    DrawMusicCredit(Scale);
+}
+
+void ASkyFlightHUD::DrawMusicCredit(float Scale)
+{
+    const double Time = GetWorld()->GetTimeSeconds() - CreditStart;
+    const ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>();
+    const FString Credit = Mode ? Mode->GetMusicCredit() : FString();
+    if (Time < 0.0 || Time > CreditEnd + 3.0 || Credit.IsEmpty())
+    {
+        return;
+    }
+    const FString Text = TEXT("\u266A ") + Credit;
+    const FSlateFontInfo Font(HudFont, CreditSize * Scale * 0.75f, TEXT("Regular"));
+    const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+    const float Spacing = 3.f * Scale;
+    float Width = -Spacing;
+    for (int32 Index = 0; Index < Text.Len(); ++Index)
+    {
+        Width += Measure->Measure(Text.Mid(Index, 1), Font).X + Spacing;
+    }
+    const float Right = Canvas->ClipX - 56.f * Scale;
+    const float Left = Right - Width;
+    const float Top = Canvas->ClipY - CreditFromBottom * Scale;
+    const float LineY = Top + (CreditSize + 11.f) * Scale;
+
+    // The fonts have no italics for Japanese, so everything is slanted while drawing, around the line below.
+    FMatrix Slant = FMatrix::Identity;
+    Slant.M[1][0] = -CreditSlant;
+    Slant.M[3][0] = CreditSlant * LineY;
+    Canvas->Canvas->PushRelativeTransform(Slant);
+
+    // The line runs out from the left, and is drawn in towards the right at the end.
+    const float LineIn = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(float(Time) / 1.3f, 0.f, 1.f), 3.f);
+    const float LineOut = FMath::InterpEaseInOut(0.f, 1.f, FMath::Clamp(float(Time - CreditEnd - 0.4) / 1.1f, 0.f, 1.f), 3.f);
+    const float LineLeft = Left + Width * LineOut, LineRight = Left + Width * LineIn;
+    if (LineRight - LineLeft > 0.5f)
+    {
+        const float Thickness = FMath::Max(1.f, 1.2f * Scale);
+        TArray<FCanvasUVTri> Line;
+        AddQuad(Line, FVector2D(LineLeft, LineY), FVector2D(LineRight, LineY), FVector2D(LineRight, LineY + Thickness), FVector2D(LineLeft, LineY + Thickness));
+        DrawShape(Line, FLinearColor(1.f, 1.f, 1.f, 0.6f));
+    }
+
+    float X = Left;
+    for (int32 Index = 0; Index < Text.Len(); ++Index)
+    {
+        const FString Letter = Text.Mid(Index, 1);
+        // Each floats in from the right a little after the one before, and drifts off upwards.
+        const float In = FMath::SmoothStep(0.0, 0.8, Time - 0.35 - 0.09 * Index);
+        const float Out = FMath::SmoothStep(0.0, 0.7, Time - CreditEnd - 0.06 * Index);
+        const float Opacity = In * (1.f - Out);
+        if (Opacity > 0.f)
+        {
+            DrawTextAt(Letter, TEXT("Regular"), CreditSize, X + 16.f * Scale * (1.f - In), Top - 9.f * Scale * Out, false, Scale, FLinearColor(1.f, 1.f, 1.f, 0.92f * Opacity));
+        }
+        X += Measure->Measure(Letter, Font).X + Spacing;
+    }
+    Canvas->Canvas->PopTransform();
 }
 
 void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Radar, float Scale)
@@ -505,7 +573,7 @@ void ASkyFlightHUD::DrawTextAt(const FString& Text, const FName& Typeface, float
 
     FCanvasTextItem Item(FVector2D(EdgeX - Width, TopY), FText::FromString(Text), Font, Color);
     Item.Font = HudFont; // Without a UFont the canvas silently skips the text.
-    Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.5f), FVector2D(FMath::Max(1.f, 1.5f * Scale)));
+    Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.5f * Color.A), FVector2D(FMath::Max(1.f, 1.5f * Scale)));
     Canvas->DrawItem(Item);
 }
 
