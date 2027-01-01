@@ -1,4 +1,4 @@
-// Default game mode: starts the player in the air in an ASkyFlightPawn and plays the music.
+// Default game mode: starts the player in the air in an ASkyFlightPawn in a sortie, and plays the music.
 
 #pragma once
 
@@ -6,6 +6,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "SkyCombatGameMode.generated.h"
 
+class ASkySortie;
 class UAudioComponent;
 class USoundBase;
 
@@ -38,7 +39,12 @@ public:
 
     virtual void Tick(float DeltaTime) override;
 
-    /** Adds the enemy and starts the music. */
+    /** Stops the music where it is, and carries on from there. */
+    void SetMusicPaused(bool bPaused);
+
+    ASkySortie* GetSortie() const { return Sortie; }
+
+    /** Begins the sortie and starts the music. */
     virtual void StartPlay() override;
 
 protected:
@@ -47,6 +53,9 @@ protected:
 private:
     UPROPERTY(Transient)
     TObjectPtr<UAudioComponent> MusicPlayer;
+
+    UPROPERTY(Transient)
+    TObjectPtr<ASkySortie> Sortie;
 
     bool bHasMusic = false;
     float PlayedVolume = -1.f;

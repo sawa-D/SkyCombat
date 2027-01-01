@@ -52,6 +52,11 @@ public:
     /** For the material: 0-1 how disturbed the picture is, 1-2 how dark it has become. */
     float GetMonitorState(const FSkyMonitor& Monitor) const;
 
+    /** Monitors all around the pilot, from straight down to straight up. */
+    static constexpr int32 AllMonitors = 8 * 5;
+    /** How many still show a picture, even a disturbed one. */
+    int32 GetWorkingMonitors() const;
+
     int32 GetBreaks() const { return Breaks; }
     /** What broke last, shown for a while. Empty when there is nothing to say. */
     FString GetMessage() const;

@@ -7,6 +7,8 @@
 #include "SkyFlightHUD.generated.h"
 
 class ASkyFlightPawn;
+class ASkyPlayerController;
+class ASkySortie;
 class UFont;
 struct FCanvasUVTri;
 
@@ -19,6 +21,9 @@ public:
     ASkyFlightHUD();
 
     virtual void DrawHUD() override;
+
+    /** The menu item the mouse points at, or INDEX_NONE. */
+    int32 GetMenuItemUnderMouse() const;
 
 private:
     /** Draws the reticle on the nose direction and the horizon line around it. */
@@ -35,6 +40,13 @@ private:
     void DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Radar, float Scale);
     void DrawTarget(const ASkyFlightPawn& Pawn, float Scale);
     void DrawMessages(const ASkyFlightPawn& Pawn, float Scale);
+
+    /** Large message when a stage begins; objective and enemies left, small in the corner. */
+    void DrawSortie(const ASkySortie& Sortie, float Scale);
+
+    /** Darkens everything; then the pause menu, or the results with theirs. */
+    void DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sortie, float Scale);
+    void DrawResult(const ASkySortie& Sortie, float Scale);
 
     /** Title of the music, slanted, above the right stick. Its letters arrive and leave one by one as the music sets in. */
     void DrawMusicCredit(float Scale);
@@ -69,6 +81,8 @@ private:
     /** Colour of lines and rings; green unless something sets it for a while. */
     FLinearColor LineColor;
 
-    /** When the current enemy was shot down, or negative. */
-    double DestroyedTime = -1.0;
+    /** Where the menu items were drawn last. */
+    TArray<FBox2D> MenuBoxes;
+    /** Moving the mouse selects, but one lying still does not get in the way of the other controls. */
+    FVector2D LastMouse = FVector2D::ZeroVector;
 };

@@ -70,6 +70,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Missile")
     float LockAngle = 20.f;
 
+    /** The player's aircraft. Everyone else goes for it, and not for one another. */
+    bool bPlayerSide = false;
+    /** Hits do nothing, until Restore. */
+    bool bInvulnerable = false;
+
     // --- Controls, set by the owning aircraft ---
 
     bool bTrigger = false;

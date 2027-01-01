@@ -1,0 +1,220 @@
+"""Plays through sorties by itself and checks the rules: stages, pause, loss, crash, win, and that a retry restores everything.
+
+Run the game with it (one line; a few minutes, mostly the fight at the end; results are in the log as "SORTIE"):
+  UnrealEditor-Cmd.exe <SkyCombat.uproject> -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash
+      -ExecCmds="py <this file>"
+"""
+import re
+import time
+import unreal
+
+SYSTEM = unreal.SystemLibrary
+failures = []
+
+
+def live(cls):
+    return [a for a in unreal.ObjectIterator(cls) if not a.get_name().startswith('Default__') and a.get_world() and SYSTEM.is_valid(a)]
+
+
+def check(what, good, detail=''):
+    unreal.log('SORTIE %s: %s %s' % ('ok' if good else 'FAILED', what, detail if not good else ''))
+    if not good:
+        failures.append(what)
+
+
+def sortie():
+    """The sortie's report as a dictionary of texts."""
+    return dict(re.findall(r'(\w+)=(\S+)', live(unreal.SkySortie)[0].get_report()))
+
+
+def pawn():
+    return live(unreal.SkyFlightPawn)[0]
+
+
+def controller():
+    return live(unreal.SkyPlayerController)[0]
+
+
+def music():
+    """'PLAYING', 'PAUSED' and so on; None without the music or without sound."""
+    for component in unreal.ObjectIterator(unreal.AudioComponent):
+        if component.sound and component.sound.get_name() == 'SW_Music' and SYSTEM.is_valid(component):
+            return component.get_play_state().name
+    return None
+
+
+def press(name):
+    key = unreal.Key()
+    key.import_text(name)
+    return controller().press_menu_key(key)
+
+
+def console(command):
+    SYSTEM.execute_console_command(pawn(), command)
+
+
+def shot(name):
+    console('HighResShot 1920x1080 filename=Sortie_%s' % name)
+
+
+def until(good, seconds):
+    """Waits in real time, because the game's stands still in menus."""
+    end = time.time() + seconds
+    while not good() and time.time() < end:
+        yield
+    return good()
+
+
+def wait(seconds):
+    yield from until(lambda: False, seconds)
+
+
+def check_fresh(name, first):
+    now, report = sortie(), pawn().get_combat_report()
+    check(name + ': first stage, nobody about', now['stage'] == '0' and now['flying'] == '0' and now['kills'] == '0' and float(now['time']) < 1.0, str(now))
+    check(name + ': not paused', now['paused'] == '0' and now['state'] == 'running', str(now))
+    state = lambda text: re.sub(r' v=\d+', '', text)
+    check(name + ': health, ice, water, ammunition and damage as at first', state(report) == state(first), report + ' // ' + first)
+    place = (pawn().get_actor_location() - start).length() / 100.0
+    check(name + ': back at the start', place < 100.0, '%.0f m' % place)
+
+
+def run():
+    global start
+    first = pawn().get_combat_report()
+    start = pawn().get_actor_location()
+    unreal.log('SORTIE first report: ' + first)
+    check_fresh('start', first)
+    yield from wait(1.0)
+    shot('1_start')
+    yield from wait(1.0)
+
+    # Pause in the middle of a fight, inside cloud so that ice would grow.
+    check('first enemy comes', (yield from until(lambda: sortie()['flying'] == '1', 10)), str(sortie()))
+    shot('2_fight')
+    yield from wait(1.0)
+    check('pause key opens the menu', press('P') and controller().get_menu() == unreal.SkyMenu.PAUSE)
+    yield from wait(0.3)
+    before, place = sortie(), pawn().get_actor_location()
+    shot('3_pause')
+    check('music stops in pause', music() in ('PAUSED', None), str(music()))
+    yield from wait(2.0)
+    after = sortie()
+    check('time stands still in pause', before['time'] == after['time'] and after['paused'] == '1', '%s %s' % (before, after))
+    check('aircraft stands still in pause', (pawn().get_actor_location() - place).length() < 1.0)
+    press('Down')
+    check('down selects the next', controller().get_selected() == 1)
+    press('Up')
+    press('Up')
+    check('up goes round to the last', controller().get_selected() == 2)
+    press('Down')
+    press('Enter')
+    yield from wait(0.5)
+    check('music goes on', music() in ('PLAYING', None), str(music()))
+    check('continue goes on', sortie()['paused'] == '0' and controller().get_menu() == unreal.SkyMenu.NONE)
+
+    # Damage, use ammunition, then retry from the pause menu.
+    console('sky.Autopilot 1')
+    yield from wait(4.0)
+    console('sky.Autopilot 0')
+    pawn().test_hit(90.0, 0.0)
+    yield from wait(1.5)
+    pawn().test_hit(-90.0, 0.0)
+    yield from wait(0.3)
+    unreal.log('SORTIE worn: ' + pawn().get_combat_report())
+    press('P')
+    press('Down')
+    press('Enter')
+    yield
+    check_fresh('retry from pause', first)
+
+    # Shot down: six breaks.
+    for hit in range(6):
+        pawn().test_hit(60.0 * hit, 0.0)
+        yield from wait(1.4)
+    check('shot down ends the sortie', pawn().is_shot_down() and sortie()['state'] != 'running', str(sortie()))
+    check('results appear by themselves', (yield from until(lambda: controller().get_menu() == unreal.SkyMenu.RESULT, 8)))
+    result = sortie()
+    check('lost, rank C, 6 breaks', result['won'] == '0' and result['rank'] == 'C' and result['breaks'] == '6' and result['monitors'] in ('37', '38') and result['paused'] == '1', str(result))
+    press('Enter')
+    check('music plays behind the results', music() in ('PLAYING', None), str(music()))
+    check('too early to choose', controller().get_menu() == unreal.SkyMenu.RESULT)
+    yield from wait(1.0)
+    shot('4_lost')
+    yield from wait(1.0)
+    press('Enter')
+    yield
+    check_fresh('retry after being shot down', first)
+
+    # Into the sea.
+    low = pawn().get_actor_location()
+    low.z = 1000.0
+    pawn().set_actor_location_and_rotation(low, unreal.Rotator(0.0, -40.0, 0.0), False, True)
+    check('crash leads to the results', (yield from until(lambda: controller().get_menu() == unreal.SkyMenu.RESULT, 12)), str(sortie()))
+    result = sortie()
+    check('crash is a loss', result['won'] == '0' and result['crashed'] == '1' and result['rank'] == 'C', str(result))
+    yield from wait(1.0)
+    press('SpaceBar')
+    yield
+    check_fresh('retry after a crash', first)
+
+    # Stages in order; the last one done is a win, and nothing takes it away.
+    seen = []
+    for _ in range(6):
+        seen.append(sortie()['stage'])
+        yield from wait(0.3)
+        console('sky.SkipStage')
+        yield from wait(0.2)
+    check('six stages in order', seen == ['0', '1', '2', '3', '4', '5'], str(seen))
+    check('last stage done wins', sortie()['won'] == '1' and sortie()['rank'] == 'S', str(sortie()))
+    for _ in range(3):
+        pawn().test_hit(0.0, 0.0)
+    check('no harm after winning', not pawn().is_shot_down() and 'hp=100' in pawn().get_combat_report(), pawn().get_combat_report())
+    check('results after winning', (yield from until(lambda: controller().get_menu() == unreal.SkyMenu.RESULT, 8)))
+    yield from wait(1.2)
+    shot('5_won')
+    yield from wait(1.0)
+    press('Enter')
+    yield
+    check_fresh('retry after winning', first)
+
+    # For real: the computer flies, up to the results, whoever wins.
+    console('sky.Autopilot 1')
+    for attempt in range(1):
+        most, began = 0, time.time()
+        while controller().get_menu() != unreal.SkyMenu.RESULT and time.time() - began < 900:
+            most = max(most, int(sortie()['flying']))
+            yield
+        result = sortie()
+        unreal.log('SORTIE played: %s' % result)
+        check('flown sortie %d reaches the results' % (attempt + 1), result['state'] == 'result')
+        check('one enemy at a time', most == 1, str(most))
+        check('kills fit the outcome', (result['shot'] == '5') if result['won'] == '1' else int(result['shot']) < 5, str(result))
+        yield from wait(1.5)
+        shot('6_flown%d' % (attempt + 1))
+        yield from wait(1.0)
+        press('Enter')
+        yield
+    unreal.log('SORTIE finished, %d failed: %s' % (len(failures), failures))
+
+
+state = {'steps': None}
+
+
+def tick(delta):
+    if state['steps'] is None:
+        if not (live(unreal.SkySortie) and live(unreal.SkyFlightPawn)):
+            return
+        state['steps'] = run()
+    try:
+        next(state['steps'])
+        return
+    except StopIteration:
+        pass
+    except Exception as error:
+        unreal.log_error('SORTIE FAILED with an error: %r' % error)
+    unreal.unregister_slate_post_tick_callback(handle)
+    SYSTEM.quit_game(pawn(), None, unreal.QuitPreference.QUIT, False)
+
+
+handle = unreal.register_slate_post_tick_callback(tick)

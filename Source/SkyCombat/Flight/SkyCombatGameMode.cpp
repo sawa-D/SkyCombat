@@ -1,6 +1,7 @@
 #include "SkyCombatGameMode.h"
 
-#include "../Combat/SkyEnemyPawn.h"
+#include "../Sortie/SkyPlayerController.h"
+#include "../Sortie/SkySortie.h"
 #include "Components/AudioComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -17,15 +18,17 @@ ASkyCombatGameMode::ASkyCombatGameMode()
     : Music(FSoftObjectPath(TEXT("/Game/Music/SW_Music.SW_Music")))
 {
     PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bTickEvenWhenPaused = true;
     DefaultPawnClass = ASkyFlightPawn::StaticClass();
+    PlayerControllerClass = ASkyPlayerController::StaticClass();
     HUDClass = ASkyFlightHUD::StaticClass();
 }
 
 void ASkyCombatGameMode::StartPlay()
 {
     Super::StartPlay();
-    // It places itself relative to the player, who is already in the air by now.
-    GetWorld()->SpawnActor<ASkyEnemyPawn>();
+    // The player is already in the air by now.
+    Sortie = GetWorld()->SpawnActor<ASkySortie>();
 
     // Checked first, so that a copy without the music starts without errors.
     USoundBase* Piece = FPackageName::DoesPackageExist(Music.GetLongPackageName()) ? Music.LoadSynchronous() : nullptr;
@@ -40,6 +43,8 @@ void ASkyCombatGameMode::StartPlay()
     {
         PlayedVolume = MusicLoudness * FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 3.f);
         MusicPlayer->SetVolumeMultiplier(PlayedVolume);
+        // Goes on while the game is paused, for the results; SetMusicPaused stops it.
+        MusicPlayer->bIsUISound = true;
         MusicPlayer->Play();
     }
 }
@@ -52,6 +57,14 @@ void ASkyCombatGameMode::Tick(float DeltaTime)
     {
         PlayedVolume = Volume;
         MusicPlayer->SetVolumeMultiplier(Volume);
+    }
+}
+
+void ASkyCombatGameMode::SetMusicPaused(bool bPaused)
+{
+    if (MusicPlayer)
+    {
+        MusicPlayer->SetPaused(bPaused);
     }
 }
 

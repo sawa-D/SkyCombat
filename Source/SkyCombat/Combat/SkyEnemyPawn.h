@@ -13,6 +13,18 @@ class USkyFlightMovementComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
+/** Where and how an enemy appears. */
+struct FSkyArrival
+{
+    /** Distance from the player (m). */
+    float Nearest = 2600.f;
+    float Farthest = 3800.f;
+    /** Seconds before it shoots. */
+    float PeaceTime = 5.f;
+    /** In plain view ahead, flying away: an invitation to give chase. Otherwise from anywhere in front. */
+    bool bInView = false;
+};
+
 UCLASS()
 class SKYCOMBAT_API ASkyEnemyPawn : public APawn
 {
@@ -20,10 +32,6 @@ class SKYCOMBAT_API ASkyEnemyPawn : public APawn
 
 public:
     ASkyEnemyPawn();
-
-    /** Seconds from being shot down until the next enemy arrives. */
-    UPROPERTY(EditAnywhere, Category = "Combat")
-    float RespawnDelay = 7.f;
 
     /** Made by Tools/blender/build_models.py and Tools/import_models.py. */
     UPROPERTY(EditAnywhere, Category = "Model")
@@ -36,12 +44,10 @@ public:
     virtual UPawnMovementComponent* GetMovementComponent() const override;
 
     /** Appears with full health a few kilometres from the player, in clear air. */
-    void Arrive();
+    void Arrive(const FSkyArrival& Arrival);
 
     const FSkyPilot& GetPilot() const { return Pilot; }
-
-    /** How many have been shot down since play started. */
-    int32 TimesDowned = 0;
+    USkyCombatantComponent* GetCombatant() const { return Combatant; }
 
 protected:
     virtual void BeginPlay() override;
@@ -73,6 +79,4 @@ private:
     FVector TrailEnd = FVector::ZeroVector;
     FVector TipEnds[2] = { FVector::ZeroVector, FVector::ZeroVector };
     float SinceCloud = 100.f;
-    bool bFirstArrival = true;
-    bool bPlayerWasDown = false;
 };

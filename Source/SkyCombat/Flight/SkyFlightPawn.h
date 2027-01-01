@@ -58,7 +58,7 @@ public:
     /** Brought down by the sea rather than by the enemy. */
     bool HasCrashed() const { return bCrashed; }
 
-    const USkyCombatantComponent* GetCombatant() const { return Combatant; }
+    USkyCombatantComponent* GetCombatant() const { return Combatant; }
     const ASkyBattlefield* GetBattlefield() const { return Battlefield; }
 
     /**
@@ -66,6 +66,13 @@ public:
      * the engine keeps the height and changes the horizontal field of view.
      */
     static double GetTanHalfFov(const APlayerController* Player);
+
+    /** Back to the start with everything restored. */
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    void StartOver();
+
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    bool IsShotDown() const;
 
     /** State of the fight in one line, for test scripts. */
     UFUNCTION(BlueprintCallable, Category = "Combat")
@@ -158,11 +165,8 @@ private:
     /** Updates vibration, field of view and edge darkening from speed and turn load. */
     void UpdateSpeedFeel(float DeltaTime);
 
-    /** Trigger, missiles, being hit, and starting over after being shot down. */
+    /** Trigger, missiles, being hit and being shot down. */
     void UpdateCombat(float DeltaTime);
-
-    /** Back to the start with everything restored. */
-    void StartOver();
 
     void UpdateAudio();
     FSkyJetCue HearEnemy() const;
@@ -243,8 +247,6 @@ private:
     FVector2D StickPosition = FVector2D::ZeroVector;
 
     FTransform StartTransform;
-    /** Seconds since being shot down; negative while flying. */
-    float DownTime = -1.f;
     float HitFlash = 0.f;
     /** Touched something solid since the last frame. */
     bool bTouched = false;

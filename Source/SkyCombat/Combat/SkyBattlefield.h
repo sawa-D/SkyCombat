@@ -116,8 +116,8 @@ public:
     void AddTrail(const FVector& From, const FVector& To, float StartSize, float EndSize, float Life, float Opacity, float Brightness);
     void AddGlow(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, const FVector3f& Color);
 
-    /** Removes all bullets and missiles. */
-    void ClearShots();
+    /** Removes all bullets, missiles, smoke and fire. */
+    void Clear();
 
     FVector LastExplosion = FVector::ZeroVector;
     int32 Explosions = 0;

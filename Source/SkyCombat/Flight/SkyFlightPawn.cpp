@@ -51,8 +51,6 @@ namespace
     /** Extra vibration, in the same unit, right after a hit. */
     constexpr float HitShake = 7.f;
 
-    /** Seconds from being shot down until starting over. */
-    constexpr float RestartDelay = 4.f;
     /** The sea is at height 0; the aircraft is destroyed when its middle gets this low (cm). */
     constexpr double CrashHeight = 400.0;
 
@@ -96,6 +94,7 @@ ASkyFlightPawn::ASkyFlightPawn()
     Combatant = CreateDefaultSubobject<USkyCombatantComponent>(TEXT("Combatant"));
     // Every hit breaks one thing in the cockpit; the one after the fifth brings the aircraft down. A burst counts as one hit.
     Combatant->MaxHealth = 6.f;
+    Combatant->bPlayerSide = true;
     Combatant->BulletDamage = 1.f;
     Combatant->MissileDamage = 2.f;
     Combatant->BulletHitCooldown = 1.2f;
@@ -296,17 +295,12 @@ void ASkyFlightPawn::UpdateCombat(float DeltaTime)
     if (Combatant->IsDown())
     {
         // Out of control until starting over.
-        DownTime = FMath::Max(DownTime, 0.f) + DeltaTime;
         Combatant->bTrigger = false;
         FlightMovement->SetThrottleInput(0.2f);
         FlightMovement->SetBrakeInput(0.f);
         FlightMovement->SetTurnInput(0.f);
         FlightMovement->SetPitchInput(-0.25f);
         FlightMovement->SetRollInput(0.35f);
-        if (DownTime > RestartDelay)
-        {
-            StartOver();
-        }
         return;
     }
 
@@ -344,7 +338,8 @@ FString ASkyFlightPawn::GetCombatReport() const
     const ASkyEnemyPawn* EnemyPawn = Enemy ? Cast<ASkyEnemyPawn>(Enemy->GetOwner()) : nullptr;
     if (!EnemyPawn)
     {
-        return TEXT("no enemy");
+        return FString::Printf(TEXT("no enemy | hp=%.0f%% ice=%.2f wet=%.2f v=%.0f bullets=%d missiles=%d | %s"), Combatant->GetHealthFraction() * 100.f, GetIce(), Wetness,
+            Combatant->GetVelocity().Size() / 100.0, Combatant->GetBullets(), Combatant->GetMissiles(), *CockpitDamage.GetReport());
     }
     auto Side = [](const USkyCombatantComponent& One, const FSkyPilot& Pilot, float Ice)
     {
@@ -355,17 +350,21 @@ FString ASkyFlightPawn::GetCombatReport() const
     };
     const USkyFlightMovementComponent* EnemyMovement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
     const FSkyJetCue Heard = HearEnemy();
-    return FString::Printf(TEXT("kills=%d | ME %s | FOE %s | %s | hear=%.2f right=%.2f ahead=%.2f pitch=%.2f"), EnemyPawn->TimesDowned, *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport(),
+    return FString::Printf(TEXT("ME %s | FOE %s | %s | hear=%.2f right=%.2f ahead=%.2f pitch=%.2f"), *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport(),
         Heard.Level, Heard.Right, Heard.Ahead, Heard.Pitch);
+}
+
+bool ASkyFlightPawn::IsShotDown() const
+{
+    return Combatant->IsDown();
 }
 
 void ASkyFlightPawn::StartOver()
 {
-    DownTime = -1.f;
     HitFlash = 0.f;
     if (Battlefield)
     {
-        Battlefield->ClearShots();
+        Battlefield->Clear();
     }
     SetActorTransform(StartTransform, false, nullptr, ETeleportType::ResetPhysics);
     FlightMovement->Restart(FlightMovement->Tuning.StartSpeed);
@@ -375,6 +374,14 @@ void ASkyFlightPawn::StartOver()
     Combatant->Restore();
     CockpitDamage.Reset();
     Autopilot.Reset();
+    LookRotation = ShakeRotation = FRotator::ZeroRotator;
+    HeadOffset = ShakeOffset = FVector::ZeroVector;
+    HeadLeadYaw = TurnVignette = 0.f;
+    bRecentering = bTracking = false;
+    StickPosition = FVector2D::ZeroVector;
+    // So that the first picture after the results is right already.
+    ApplyCamera();
+    UpdateMonitors();
 }
 
 FSkyJetCue ASkyFlightPawn::HearEnemy() const

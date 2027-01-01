@@ -47,6 +47,7 @@ void USkyCombatantComponent::Restore()
     Lock = 0.f;
     bSeesTarget = false;
     bTrigger = false;
+    bInvulnerable = false;
     BulletCooldownLeft = 0.f;
 }
 
@@ -204,7 +205,7 @@ void USkyCombatantComponent::Crash()
 
 void USkyCombatantComponent::Damage(float Amount, const FVector& From)
 {
-    if (IsDown())
+    if (IsDown() || bInvulnerable)
     {
         return;
     }

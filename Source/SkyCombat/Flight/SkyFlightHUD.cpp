@@ -13,6 +13,8 @@
 #include "../Combat/SkyBattlefield.h"
 #include "../Combat/SkyCombatantComponent.h"
 #include "../Sky/SkyCloudscape.h"
+#include "../Sortie/SkyPlayerController.h"
+#include "../Sortie/SkySortie.h"
 #include "SkyCombatGameMode.h"
 #include "SkyFlightMovementComponent.h"
 #include "SkyFlightPawn.h"
@@ -85,6 +87,18 @@ void ASkyFlightHUD::DrawHUD()
     const float CenterX = Canvas->ClipX * 0.5f;
     const float CenterY = Canvas->ClipY * 0.5f;
 
+    const ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>();
+    const ASkySortie* Sortie = Mode ? Mode->GetSortie() : nullptr;
+    ASkyPlayerController* Player = Cast<ASkyPlayerController>(PlayerOwner);
+    const ESkyMenu Menu = Player ? Player->GetMenu() : ESkyMenu::None;
+    MenuBoxes.Reset();
+    if (Menu != ESkyMenu::None)
+    {
+        // Without the flight display, which would show through.
+        DrawMenu(*Player, Sortie, Scale);
+        return;
+    }
+
     const ASkyFlightPawn* FlightPawn = Cast<ASkyFlightPawn>(Pawn);
     DrawAttitude(*Pawn, Scale);
 
@@ -103,6 +117,119 @@ void ASkyFlightHUD::DrawHUD()
         DrawCombat(*FlightPawn, Radar, Scale);
     }
     DrawMusicCredit(Scale);
+    if (Sortie)
+    {
+        DrawSortie(*Sortie, Scale);
+    }
+}
+
+void ASkyFlightHUD::DrawSortie(const ASkySortie& Sortie, float Scale)
+{
+    const FSkySortieStage* Stage = Sortie.GetStage();
+    if (!Stage)
+    {
+        return;
+    }
+    const float Left = 44.f * Scale;
+    DrawTextAt(Stage->Objective, TEXT("Regular"), 20.f, Left, 38.f * Scale, false, Scale, HudGreen);
+    if (Sortie.GetEnemiesLeft() > 0)
+    {
+        DrawTextAt(FString::Printf(TEXT("残り %d 機"), Sortie.GetEnemiesLeft()), TEXT("Regular"), 20.f, Left, 66.f * Scale, false, Scale, HudGreen);
+    }
+
+    const float Time = Sortie.GetStageTime();
+    const float Stay = GetDefault<USkySortieSettings>()->MessageTime;
+    const float Opacity = FMath::Min(FMath::Clamp(Time / 0.25f, 0.f, 1.f), FMath::Clamp((Stay - Time) / 0.5f, 0.f, 1.f));
+    if (Opacity > 0.f && !Stage->Message.IsEmpty())
+    {
+        // Above the warnings and DESTROYED.
+        DrawCentered(Stage->Message, 44.f, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.15f, Scale, HudGreen.CopyWithNewOpacity(Opacity));
+    }
+}
+
+void ASkyFlightHUD::DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sortie, float Scale)
+{
+    TArray<FCanvasUVTri> Screen;
+    AddQuad(Screen, FVector2D(0.0, 0.0), FVector2D(Canvas->ClipX, 0.0), FVector2D(Canvas->ClipX, Canvas->ClipY), FVector2D(0.0, Canvas->ClipY));
+    DrawShape(Screen, FLinearColor(0.f, 0.008f, 0.015f, 0.62f));
+
+    const float CenterX = Canvas->ClipX * 0.5f;
+    float Top = Canvas->ClipY * 0.44f;
+    if (Player.GetMenu() == ESkyMenu::Result && Sortie)
+    {
+        DrawResult(*Sortie, Scale);
+        Top = Canvas->ClipY * 0.76f;
+    }
+    else
+    {
+        DrawCentered(TEXT("PAUSE"), 54.f, CenterX, Canvas->ClipY * 0.30f, Scale, HudGreen);
+    }
+
+    const TArray<FString> Items = Player.GetMenuItems();
+    const FVector2D HalfSize = FVector2D(190.0, 25.0) * Scale;
+    for (int32 Index = 0; Index < Items.Num(); ++Index)
+    {
+        const FVector2D Middle(CenterX, Top + Index * 60.f * Scale + HalfSize.Y);
+        MenuBoxes.Add(FBox2D(Middle - HalfSize, Middle + HalfSize));
+    }
+    double MouseX = 0.0, MouseY = 0.0;
+    if (Player.GetMousePosition(MouseX, MouseY) && !LastMouse.Equals(FVector2D(MouseX, MouseY), 1.0))
+    {
+        LastMouse = FVector2D(MouseX, MouseY);
+        if (const int32 Under = GetMenuItemUnderMouse(); Under != INDEX_NONE)
+        {
+            Player.Select(Under);
+        }
+    }
+    for (int32 Index = 0; Index < Items.Num(); ++Index)
+    {
+        const FBox2D& Box = MenuBoxes[Index];
+        const bool bSelected = Index == Player.GetSelected();
+        if (bSelected)
+        {
+            TArray<FCanvasUVTri> Bar;
+            AddQuad(Bar, Box.Min, FVector2D(Box.Max.X, Box.Min.Y), Box.Max, FVector2D(Box.Min.X, Box.Max.Y));
+            DrawShape(Bar, HudGreen.CopyWithNewOpacity(0.16f));
+            TArray<FCanvasUVTri> Edge;
+            const double Right = Box.Min.X + 4.0 * Scale;
+            AddQuad(Edge, Box.Min, FVector2D(Right, Box.Min.Y), FVector2D(Right, Box.Max.Y), FVector2D(Box.Min.X, Box.Max.Y));
+            DrawShape(Edge, HudGreen);
+        }
+        DrawCentered(Items[Index], 26.f, CenterX, Box.Min.Y + 8.f * Scale, Scale, bSelected ? HudGreen : FLinearColor(0.75f, 0.8f, 0.8f, 0.8f));
+    }
+}
+
+void ASkyFlightHUD::DrawResult(const ASkySortie& Sortie, float Scale)
+{
+    const FSkySortieResult& Result = Sortie.GetResult();
+    const float CenterX = Canvas->ClipX * 0.5f;
+    const float Height = Canvas->ClipY;
+    const FLinearColor Color = Result.bWon ? HudGreen : HudRed;
+    DrawCentered(Result.bWon ? TEXT("MISSION COMPLETE") : Result.bCrashed ? TEXT("CRASHED") : TEXT("SHOT DOWN"), 54.f, CenterX, Height * 0.12f, Scale, Color);
+    DrawCentered(Result.GetRank(*GetDefault<USkySortieSettings>()), 150.f, CenterX, Height * 0.19f, Scale, Color);
+
+    const int32 Seconds = FMath::FloorToInt32(Result.Seconds);
+    const TPair<FString, FString> Rows[] = {
+        { TEXT("時間"), FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60) },
+        { TEXT("撃墜"), FString::Printf(TEXT("%d 機"), Result.Kills) },
+        { TEXT("残ったモニター"), FString::Printf(TEXT("%d / %d"), Result.WorkingMonitors, FSkyCockpitDamage::AllMonitors) },
+        { TEXT("故障"), FString::FromInt(Result.Breaks) },
+        { TEXT("機銃の残弾"), FString::FromInt(Result.Bullets) },
+        { TEXT("ミサイルの残り"), FString::FromInt(Result.Missiles) },
+    };
+    float Top = Height * 0.39f;
+    for (const TPair<FString, FString>& Row : Rows)
+    {
+        DrawTextAt(Row.Key, TEXT("Regular"), 26.f, CenterX - 230.f * Scale, Top, false, Scale, FLinearColor(0.8f, 0.85f, 0.85f));
+        DrawTextAt(Row.Value, TEXT("Bold"), 28.f, CenterX + 230.f * Scale, Top - 1.f * Scale, true, Scale, FLinearColor::White);
+        Top += 56.f * Scale;
+    }
+}
+
+int32 ASkyFlightHUD::GetMenuItemUnderMouse() const
+{
+    double X = 0.0, Y = 0.0;
+    return PlayerOwner && PlayerOwner->GetMousePosition(X, Y) ? MenuBoxes.IndexOfByPredicate([&](const FBox2D& Box) { return Box.IsInside(FVector2D(X, Y)); }) : INDEX_NONE;
 }
 
 void ASkyFlightHUD::DrawMusicCredit(float Scale)
@@ -321,15 +448,6 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
     const float CenterX = Canvas->ClipX * 0.5f;
     const float Top = Canvas->ClipY * 0.27f;
 
-    if (!Enemy || !Enemy->IsDown())
-    {
-        DestroyedTime = -1.0;
-    }
-    else if (DestroyedTime < 0.0)
-    {
-        DestroyedTime = Now;
-    }
-
     if (Self->IsDown())
     {
         DrawCentered(Pawn.HasCrashed() ? TEXT("CRASHED") : TEXT("SHOT DOWN"), 54.f, CenterX, Top, Scale, HudRed);
@@ -367,7 +485,8 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
     {
         DrawCentered(TEXT("STALL"), 32.f, CenterX, Top, Scale, HudOrange);
     }
-    if (DestroyedTime >= 0.0 && Now - DestroyedTime < 3.5)
+    const ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>();
+    if (Mode && Mode->GetSortie() && Mode->GetSortie()->GetSinceKill() < 3.5f)
     {
         DrawCentered(TEXT("DESTROYED"), 46.f, CenterX, Top + 52.f * Scale, Scale, HudGreen);
     }

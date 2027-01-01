@@ -9,7 +9,7 @@ public class SkyCombat : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AudioMixer" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "AudioMixer", "DeveloperSettings" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore", "Slate", "SlateCore" });
 

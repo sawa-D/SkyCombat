@@ -38,6 +38,16 @@ void FSkyCockpitDamage::Reset()
     *this = FSkyCockpitDamage();
 }
 
+int32 FSkyCockpitDamage::GetWorkingMonitors() const
+{
+    int32 Dark = 0;
+    for (const FSkyMonitor& Monitor : Monitors)
+    {
+        Dark += Monitor.bFails ? 1 : 0;
+    }
+    return AllMonitors - Dark;
+}
+
 void FSkyCockpitDamage::Tick(float DeltaTime)
 {
     for (FSkyMonitor& Monitor : Monitors)

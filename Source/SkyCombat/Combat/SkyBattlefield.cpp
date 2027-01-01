@@ -161,7 +161,7 @@ void ASkyBattlefield::Register(USkyCombatantComponent* Combatant)
 {
     for (const TWeakObjectPtr<USkyCombatantComponent>& Other : Combatants)
     {
-        if (Other.IsValid())
+        if (Other.IsValid() && Other->bPlayerSide != Combatant->bPlayerSide)
         {
             Combatant->SetTarget(Other.Get());
             Other->SetTarget(Combatant);
@@ -235,10 +235,12 @@ const FSkyMissile* ASkyBattlefield::FindThreat(const USkyCombatantComponent* Com
     return Nearest;
 }
 
-void ASkyBattlefield::ClearShots()
+void ASkyBattlefield::Clear()
 {
     Bullets.Reset();
     Missiles.Reset();
+    Smoke.Clear();
+    Glow.Clear();
 }
 
 void ASkyBattlefield::AddSmoke(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, float Opacity, float Brightness)

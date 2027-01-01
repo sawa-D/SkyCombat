@@ -85,15 +85,14 @@ void ASkyEnemyPawn::BeginPlay()
     }
     Combatant->OnDown.AddWeakLambda(this, [this]()
     {
-        ++TimesDowned;
         DownTime = 0.f;
         FallTime = FMath::FRandRange(1.8f, 3.2f);
         Battlefield->Explode(GetActorLocation(), GetVelocity(), 1300.f);
     });
-    Arrive();
+    Arrive(FSkyArrival());
 }
 
-void ASkyEnemyPawn::Arrive()
+void ASkyEnemyPawn::Arrive(const FSkyArrival& Arrival)
 {
     const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
     const FVector Center = Player ? Player->GetActorLocation() : GetActorLocation();
@@ -101,23 +100,20 @@ void ASkyEnemyPawn::Arrive()
     FVector Place = Center + Facing.RotateVector(FVector(250000.0, 0.0, 20000.0));
     for (int32 Try = 0; Try < 60; ++Try)
     {
-        // The first one flies ahead of the player, an invitation to give chase; later ones come from anywhere in front.
-        const double Spread = bFirstArrival ? 10.0 + Try : 75.0 + Try;
+        const double Spread = Arrival.bInView ? 10.0 + Try : 75.0 + Try;
         const FRotator Bearing = Facing + FRotator(0.0, FMath::FRandRange(-Spread, Spread), 0.0);
-        const double Distance = bFirstArrival ? FMath::FRandRange(130000.f, 190000.f) : FMath::FRandRange(260000.f, 380000.f);
+        const double Distance = FMath::FRandRange(Arrival.Nearest, Arrival.Farthest) * 100.0;
         FVector Candidate = Center + Bearing.RotateVector(FVector(Distance, 0.0, 0.0));
         Candidate.Z = FMath::Clamp(Center.Z + FMath::FRandRange(-10000.f, 30000.f), 130000.0, 400000.0);
-        if (!Battlefield || (Battlefield->GetCloudDensity(Candidate) <= 0.f && (!bFirstArrival || Battlefield->IsClearBetween(Center, Candidate))))
+        if (!Battlefield || (Battlefield->GetCloudDensity(Candidate) <= 0.f && (!Arrival.bInView || Battlefield->IsClearBetween(Center, Candidate))))
         {
             Place = Candidate;
             break;
         }
     }
     Pilot.Reset();
-    // Time to get going before the first shots.
-    Pilot.Skill.PeaceTime = bFirstArrival ? 14.f : 5.f;
-    const double Heading = Facing.Yaw + (bFirstArrival ? FMath::FRandRange(-25.f, 25.f) : FMath::FRandRange(60.f, 300.f));
-    bFirstArrival = false;
+    Pilot.Skill.PeaceTime = Arrival.PeaceTime;
+    const double Heading = Facing.Yaw + (Arrival.bInView ? FMath::FRandRange(-25.f, 25.f) : FMath::FRandRange(60.f, 300.f));
 
     SetActorLocationAndRotation(Place, FRotator(0.0, Heading, 0.0), false, nullptr, ETeleportType::ResetPhysics);
     FlightMovement->ForwardSpeed = 20000.f;
@@ -135,16 +131,7 @@ void ASkyEnemyPawn::Tick(float DeltaTime)
     {
         return;
     }
-    // The player starts over after being shot down, and so does the enemy.
     const USkyCombatantComponent* Foe = Combatant->GetTarget();
-    const bool bPlayerDown = Foe && Foe->IsDown();
-    if (bPlayerWasDown && !bPlayerDown)
-    {
-        bFirstArrival = true;
-        Arrive();
-    }
-    bPlayerWasDown = bPlayerDown;
-
     // Far away it gets extra speed, so that running in a straight line does not end the fight.
     const double Gap = Foe ? FVector::Dist(Foe->GetLocation(), GetActorLocation()) : 0.0;
     const float CatchUp = FMath::GetMappedRangeValueClamped(FVector2D(120000.0, 300000.0), FVector2D(0.0, 1.0), Gap);
@@ -185,14 +172,9 @@ void ASkyEnemyPawn::Fall(float DeltaTime)
             SetActorHiddenInGame(true);
         }
     }
-    else if (DownTime > FallTime + RespawnDelay)
+    else
     {
-        const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-        const USkyCombatantComponent* Foe = Combatant->GetTarget();
-        if (Player && Foe && !Foe->IsDown())
-        {
-            Arrive();
-        }
+        Destroy();
     }
 }
 
