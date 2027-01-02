@@ -62,7 +62,7 @@ TArray<FString> ASkyPlayerController::GetMenuItems() const
     switch (Menu)
     {
     case ESkyMenu::Pause:
-        return { TEXT("続ける"), TEXT("最初からやり直す"), TEXT("BGM 音量"), TEXT("ゲームを終了") };
+        return { TEXT("続ける"), TEXT("最初からやり直す"), TEXT("BGM 音量"), TEXT("ボス戦から始める（開発用）"), TEXT("ゲームを終了") };
     case ESkyMenu::Result:
         return { TEXT("もう一度"), TEXT("終了") };
     default:
@@ -116,6 +116,10 @@ void ASkyPlayerController::Choose()
     if (bRestart && Sortie)
     {
         Sortie->Restart();
+    }
+    else if (Menu == ESkyMenu::Pause && Chosen == BossItem && Sortie) // DEV ONLY, to be removed.
+    {
+        Sortie->RestartAtBoss();
     }
     CloseMenu();
 }

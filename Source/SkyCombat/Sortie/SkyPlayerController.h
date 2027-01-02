@@ -34,6 +34,9 @@ public:
     static constexpr int32 VolumeItem = 2;
     bool IsVolumeItem(int32 Index) const { return Menu == ESkyMenu::Pause && Index == VolumeItem; }
 
+    /** DEV ONLY, to be removed: place of "start at the boss" in the pause menu. */
+    static constexpr int32 BossItem = 3;
+
     /** What can be chosen, from top to bottom. */
     TArray<FString> GetMenuItems() const;
 

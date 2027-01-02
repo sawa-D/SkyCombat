@@ -237,10 +237,11 @@ def run():
     check('down selects the next', controller().get_selected() == 1)
     press('Up')
     press('Up')
-    check('up goes round to the last', controller().get_selected() == 3)
+    check('up goes round to the last', controller().get_selected() == 4)
 
     # The volume of the music, put back afterwards because the game keeps it.
     press('Up')
+    press('Up')  # DEV ONLY, to be removed with "start at the boss".
     volume = lambda: round(SYSTEM.get_console_variable_float_value('sky.MusicVolume') * 100)
     kept = volume()
     there, back = ('Right', 'Left') if kept < 300 else ('Left', 'Right')
@@ -269,6 +270,7 @@ def run():
     check('music stops again on another item', music() in ('PAUSED', None), str(music()))
     press('Right')
     check('sideways does nothing elsewhere', volume() == kept)
+    press('Down')  # DEV ONLY, to be removed with "start at the boss".
     press('Down')
     press('Enter')
     yield from wait(0.5)
@@ -366,6 +368,25 @@ def run():
     press('Enter')
     yield
     check_fresh('retry after two enemies', first)
+
+    # DEV ONLY, to be removed with "start at the boss": worn, then straight to the boss as if new.
+    pawn().test_hit(90.0, 0.0)
+    yield from wait(0.3)
+    press('P')
+    press('Up')
+    press('Up')
+    yield from wait(0.3)
+    shot('dev_menu')
+    yield from wait(1.0)
+    press('Enter')
+    yield from wait(0.5)
+    now = sortie()
+    check('start at the boss', boss().get('engines') == '4' and now['stage'] == '5' and now['paused'] == '0' and pawn().get_breaks() == 0 and controller().get_menu() == unreal.SkyMenu.NONE, str(now))
+    press('P')
+    press('Down')
+    press('Enter')
+    yield
+    check_fresh('retry after starting at the boss', first)
 
     yield from run_boss(first)
 

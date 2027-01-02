@@ -261,6 +261,18 @@ void ASkySortie::Restart()
     UGameplayStatics::SetGamePaused(this, false);
 }
 
+// DEV ONLY, to be removed.
+void ASkySortie::RestartAtBoss()
+{
+    Restart();
+    const int32 BossStage = Stages.IndexOfByPredicate([](const FSkySortieStage& Stage) { return Stage.Kind == ESkyStageKind::Boss; });
+    if (BossStage != INDEX_NONE)
+    {
+        RemoveEnemies();
+        EnterStage(BossStage);
+    }
+}
+
 FString ASkySortie::GetReport() const
 {
     int32 Flying = 0;

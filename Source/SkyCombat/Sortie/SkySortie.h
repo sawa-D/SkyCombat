@@ -54,6 +54,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Sortie")
     void SkipStage();
 
+    /** DEV ONLY, to be removed: from the beginning, but straight to the boss. */
+    void RestartAtBoss();
+
     /** State in one line, for test scripts. */
     UFUNCTION(BlueprintCallable, Category = "Sortie")
     FString GetReport() const;
