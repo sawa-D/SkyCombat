@@ -16,15 +16,15 @@ public:
 
     /** Bombs for a whole sortie. */
     UPROPERTY(Config, EditAnywhere, Category = "Bomb", meta = (ClampMin = "0", ClampMax = "50"))
-    int32 Count = 4;
+    int32 Count = 8;
 
     /** Seconds between two bombs. */
     UPROPERTY(Config, EditAnywhere, Category = "Bomb", meta = (ClampMin = "0", ClampMax = "30"))
     float Reload = 1.5f;
 
-    /** m/s, reached soon after the launch. A missile flies at 620. */
+    /** m/s, reached soon after the launch. The same as a missile. */
     UPROPERTY(Config, EditAnywhere, Category = "Bomb", meta = (ClampMin = "50", ClampMax = "1000"))
-    float Speed = 560.f;
+    float Speed = 620.f;
 
     /** How hard it is pulled down (m/s2). More than in reality, where it would hardly show in so short a time. */
     UPROPERTY(Config, EditAnywhere, Category = "Bomb", meta = (ClampMin = "0", ClampMax = "200"))
