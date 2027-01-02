@@ -1,5 +1,5 @@
 // The boss: a flying wing 800 m across with parts to break. Shot down by breaking all four engines.
-// Made of plain boxes for now, to find out how it plays.
+// Its looks are made by Tools/blender/build_boss.py. What stops shots and aircraft is a few plain boxes that are not seen.
 
 #pragma once
 
@@ -8,7 +8,6 @@
 #include "SkyBoss.generated.h"
 
 class ASkyBattlefield;
-class UMaterialInterface;
 class USkyCombatantComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -30,9 +29,12 @@ struct FSkyBossPart
     UPROPERTY()
     TObjectPtr<USkyCombatantComponent> Combatant;
 
-    /** Everything that is seen of the part. */
     UPROPERTY()
-    TArray<TObjectPtr<UStaticMeshComponent>> Meshes;
+    TObjectPtr<UStaticMeshComponent> Mesh;
+
+    /** Takes the place of the mesh when the part is broken. */
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> Wreck;
 
     /** Turrets: turns towards the player. */
     UPROPERTY()
@@ -87,12 +89,9 @@ protected:
 
 private:
     // Constructor only. Places and sizes are metres: X ahead, Y right, Z up.
-    UStaticMeshComponent* AddMesh(USceneComponent* Parent, UStaticMesh* Shape, const FVector& Place, const FVector& Size, double Yaw);
+    UStaticMeshComponent* AddMesh(USceneComponent* Parent, UStaticMesh* Shape, const FVector& Place, const FRotator& Turn = FRotator::ZeroRotator);
     void AddHull(const FVector& Place, const FVector& Size, double Yaw);
-    FSkyBossPart& AddPart(ESkyBossPart Kind, const FVector& Place, int32 Side, float HitRadius);
-    void AddEngine(const FVector& Place, int32 Side);
-    void AddLauncher(const FVector& Place, int32 Side);
-    void AddTurret(const FVector& Place, int32 Side);
+    void AddPart(ESkyBossPart Kind, const FVector& Place, int32 Side, float HitRadius);
 
     /** Chooses a place below the clouds ahead of the player. */
     void Arrive();
@@ -103,6 +102,8 @@ private:
     void UpdateSalvo(float DeltaTime);
     void UpdateTurrets(float DeltaTime);
     void UpdateFire(float DeltaTime);
+    /** Blinking lights, and thin cloud drawn over the wings. */
+    void UpdateLights(float DeltaTime);
     void OnPartDown(int32 Index);
     USkyCombatantComponent* GetFoe() const;
 
@@ -114,16 +115,8 @@ private:
 
     int32 MeshCount = 0;
 
-    UPROPERTY()
-    TObjectPtr<UStaticMesh> Cube;
-    UPROPERTY()
-    TObjectPtr<UStaticMesh> Sphere;
-
     UPROPERTY(Transient)
     TObjectPtr<ASkyBattlefield> Battlefield;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UMaterialInterface> BrokenMaterial;
 
     FVector Motion = FVector::ZeroVector;
     double Course = 0.0;
@@ -146,6 +139,7 @@ private:
     FString News;
     float NewsTime = 0.f;
     float SmokeTimer = 0.f;
+    float WispTimer = 0.f;
     float BlastTimer = 0.f;
     /** Seconds since the last engine broke; negative before. */
     float DyingTime = -1.f;

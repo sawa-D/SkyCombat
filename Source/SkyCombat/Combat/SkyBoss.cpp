@@ -3,7 +3,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInterface.h"
 #include "SkyBattlefield.h"
 #include "SkyBossSettings.h"
 #include "SkyCombatantComponent.h"
@@ -41,17 +40,32 @@ namespace
         default: return TEXT("砲台");
         }
     }
+
+    /** Model of a kind of part. The wreck has "Broken" after its name. */
+    const TCHAR* GetPartMesh(ESkyBossPart Kind)
+    {
+        switch (Kind)
+        {
+        case ESkyBossPart::Engine: return TEXT("SM_BossEngine");
+        case ESkyBossPart::Radar: return TEXT("SM_BossRadar");
+        case ESkyBossPart::Launcher: return TEXT("SM_BossLauncher");
+        default: return TEXT("SM_BossTurret");
+        }
+    }
+
+    UStaticMesh* LoadModel(const FString& Name)
+    {
+        return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Models/%s.%s"), *Name, *Name));
+    }
 }
 
 ASkyBoss::ASkyBoss()
 {
     PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeShape(TEXT("/Engine/BasicShapes/Cube.Cube"));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereShape(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    Cube = CubeShape.Object;
-    Sphere = SphereShape.Object;
+    AddMesh(RootComponent, LoadModel(TEXT("SM_Boss")), FVector::ZeroVector);
 
+    // Places are also in Tools/blender/build_boss.py, which shapes the hull around them.
     AddHull(FVector(0.0, 0.0, 0.0), FVector(210.0, 120.0, 45.0), 0.0);
     AddHull(FVector(90.0, 0.0, 0.0), FVector(85.0, 85.0, 32.0), 45.0);
     for (const int32 Side : { -1, 1 })
@@ -63,42 +77,43 @@ ASkyBoss::ASkyBoss()
     // Engines stick out behind the wings, where they can be hit from above and below.
     for (const int32 Side : { -1, 1 })
     {
-        AddEngine(OnWing(Side, 70.0, -80.0, 0.0), Side);
-        AddEngine(OnWing(Side, 215.0, -52.0, 0.0), Side);
+        AddPart(ESkyBossPart::Engine, OnWing(Side, 70.0, -80.0, 0.0), Side, 24.f);
+        AddPart(ESkyBossPart::Engine, OnWing(Side, 215.0, -52.0, 0.0), Side, 24.f);
     }
-    FSkyBossPart& Radar = AddPart(ESkyBossPart::Radar, FVector(20.0, 0.0, 31.0), 0, 18.f);
-    Radar.Meshes.Add(AddMesh(RootComponent, Sphere, FVector(20.0, 0.0, 28.0), FVector(30.0, 30.0, 26.0), 0.0));
+    AddPart(ESkyBossPart::Radar, FVector(20.0, 0.0, 31.0), 0, 18.f);
     for (const int32 Side : { -1, 1 })
     {
-        AddLauncher(OnWing(Side, 120.0, 15.0, 19.0), Side);
-        AddLauncher(FVector(-20.0, Side * 35.0, -26.5), Side);
+        AddPart(ESkyBossPart::Launcher, OnWing(Side, 120.0, 15.0, 19.0), Side, 16.f);
+        AddPart(ESkyBossPart::Launcher, FVector(-20.0, Side * 35.0, -26.5), Side, 16.f);
         // Two above and four below: from above is the easier way in.
-        AddTurret(OnWing(Side, 250.0, 15.0, 15.0), Side);
-        AddTurret(OnWing(Side, 110.0, 10.0, -20.0), Side);
-        AddTurret(OnWing(Side, 290.0, 10.0, -15.0), Side);
+        AddPart(ESkyBossPart::Turret, OnWing(Side, 250.0, 15.0, 15.0), Side, 14.f);
+        AddPart(ESkyBossPart::Turret, OnWing(Side, 110.0, 10.0, -20.0), Side, 14.f);
+        AddPart(ESkyBossPart::Turret, OnWing(Side, 290.0, 10.0, -15.0), Side, 14.f);
     }
 }
 
-UStaticMeshComponent* ASkyBoss::AddMesh(USceneComponent* Parent, UStaticMesh* Shape, const FVector& Place, const FVector& Size, double Yaw)
+UStaticMeshComponent* ASkyBoss::AddMesh(USceneComponent* Parent, UStaticMesh* Shape, const FVector& Place, const FRotator& Turn)
 {
     UStaticMeshComponent* Mesh = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Mesh%d"), MeshCount++));
     Mesh->SetupAttachment(Parent);
     Mesh->SetStaticMesh(Shape);
-    Mesh->SetRelativeLocationAndRotation(Place * Metre, FRotator(0.0, Yaw, 0.0));
-    Mesh->SetRelativeScale3D(Size); // The shapes are 1 m wide.
+    Mesh->SetRelativeLocationAndRotation(Place * Metre, Turn);
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     return Mesh;
 }
 
 void ASkyBoss::AddHull(const FVector& Place, const FVector& Size, double Yaw)
 {
-    UStaticMeshComponent* Box = AddMesh(RootComponent, Cube, Place, Size, Yaw);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    UStaticMeshComponent* Box = AddMesh(RootComponent, Cube.Object, Place, FRotator(0.0, Yaw, 0.0));
+    Box->SetRelativeScale3D(Size); // The cube is 1 m wide.
+    Box->SetVisibility(false);
     // Solid: flying into it is the end.
     Box->SetCollisionProfileName(TEXT("BlockAllDynamic"));
     Hull.Add(Box);
 }
 
-FSkyBossPart& ASkyBoss::AddPart(ESkyBossPart Kind, const FVector& Place, int32 Side, float HitRadius)
+void ASkyBoss::AddPart(ESkyBossPart Kind, const FVector& Place, int32 Side, float HitRadius)
 {
     USkyCombatantComponent* Combatant = CreateDefaultSubobject<USkyCombatantComponent>(*FString::Printf(TEXT("Part%d"), Parts.Num()));
     Combatant->Place = Place * Metre;
@@ -112,29 +127,26 @@ FSkyBossPart& ASkyBoss::AddPart(ESkyBossPart Kind, const FVector& Place, int32 S
     Part.Combatant = Combatant;
     Part.Kind = Kind;
     Part.Side = Side;
-    return Part;
-}
 
-void ASkyBoss::AddEngine(const FVector& Place, int32 Side)
-{
-    FSkyBossPart& Part = AddPart(ESkyBossPart::Engine, Place, Side, 24.f);
-    Part.Meshes.Add(AddMesh(RootComponent, Cube, Place, FVector(60.0, 30.0, 28.0), 0.0));
-}
-
-void ASkyBoss::AddLauncher(const FVector& Place, int32 Side)
-{
-    FSkyBossPart& Part = AddPart(ESkyBossPart::Launcher, Place, Side, 16.f);
-    Part.Meshes.Add(AddMesh(RootComponent, Cube, Place, FVector(28.0, 18.0, 8.0), 0.0));
-}
-
-void ASkyBoss::AddTurret(const FVector& Place, int32 Side)
-{
-    FSkyBossPart& Part = AddPart(ESkyBossPart::Turret, Place, Side, 14.f);
-    Part.Gun = CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("Gun%d"), Parts.Num()));
-    Part.Gun->SetupAttachment(RootComponent);
-    Part.Gun->SetRelativeLocation(Place * Metre);
-    Part.Meshes.Add(AddMesh(Part.Gun, Sphere, FVector::ZeroVector, FVector(14.0), 0.0));
-    Part.Meshes.Add(AddMesh(Part.Gun, Cube, FVector(11.0, 0.0, 0.0), FVector(16.0, 2.5, 2.5), 0.0));
+    UStaticMesh* Model = LoadModel(GetPartMesh(Kind));
+    Part.Wreck = LoadModel(FString(GetPartMesh(Kind)) + TEXT("Broken"));
+    if (Kind == ESkyBossPart::Turret)
+    {
+        Part.Gun = CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("Gun%d"), Parts.Num()));
+        Part.Gun->SetupAttachment(RootComponent);
+        Part.Gun->SetRelativeLocation(Place * Metre);
+        Part.Mesh = AddMesh(Part.Gun, Model, FVector::ZeroVector);
+    }
+    else if (Kind == ESkyBossPart::Radar)
+    {
+        // Aimed at in the middle of the dome, but standing on the hull.
+        Part.Mesh = AddMesh(RootComponent, Model, Place - FVector(0.0, 0.0, 5.0));
+    }
+    else
+    {
+        // The launchers below hang upside down.
+        Part.Mesh = AddMesh(RootComponent, Model, Place, FRotator(0.0, 0.0, Kind == ESkyBossPart::Launcher && Place.Z < 0.0 ? 180.0 : 0.0));
+    }
 }
 
 void ASkyBoss::BeginPlay()
@@ -158,21 +170,8 @@ void ASkyBoss::BeginPlay()
     {
         Battlefield->Boss = this;
     }
-    auto Load = [](const TCHAR* Name) { return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Models/%s.%s"), Name, Name)); };
-    UMaterialInterface* HullMaterial = Load(TEXT("MI_Metal"));
-    UMaterialInterface* PartMaterial = Load(TEXT("MI_Red"));
-    UMaterialInterface* EngineMaterial = Load(TEXT("MI_Trim"));
-    BrokenMaterial = Load(TEXT("MI_Rubber"));
-    for (UStaticMeshComponent* Box : Hull)
-    {
-        Box->SetMaterial(0, HullMaterial);
-    }
     for (int32 Index = 0; Index < Parts.Num(); ++Index)
     {
-        for (UStaticMeshComponent* Mesh : Parts[Index].Meshes)
-        {
-            Mesh->SetMaterial(0, Parts[Index].Kind == ESkyBossPart::Engine ? EngineMaterial : PartMaterial);
-        }
         Parts[Index].Combatant->OnDown.AddWeakLambda(this, [this, Index]() { OnPartDown(Index); });
     }
     Arrive();
@@ -270,12 +269,7 @@ FString ASkyBoss::GetNews() const
 void ASkyBoss::OnPartDown(int32 Index)
 {
     FSkyBossPart& Part = Parts[Index];
-    for (UStaticMeshComponent* Mesh : Part.Meshes)
-    {
-        // Burnt out and slumped.
-        Mesh->SetMaterial(0, BrokenMaterial);
-        Mesh->SetRelativeScale3D(Mesh->GetRelativeScale3D() * FVector(0.8, 0.8, 0.6));
-    }
+    Part.Mesh->SetStaticMesh(Part.Wreck);
     if (IsDying() || !Battlefield)
     {
         return;
@@ -324,6 +318,7 @@ void ASkyBoss::Tick(float DeltaTime)
     UpdateSalvo(DeltaTime);
     UpdateTurrets(DeltaTime);
     UpdateFire(DeltaTime);
+    UpdateLights(DeltaTime);
 }
 
 double ASkyBoss::ChooseCourse() const
@@ -538,6 +533,36 @@ void ASkyBoss::UpdateFire(float DeltaTime)
             Battlefield->AddSmoke(Location, Motion * 0.3 + FMath::VRand() * 500.0, Size, Size * 3.5f, bEngine ? 8.f : 5.f, 0.9f, 0.05f);
             Battlefield->AddGlow(Location + FMath::VRand() * Size * 0.3, Motion, Size * 0.7f, Size * 0.3f, 0.3f, FVector3f(36.f, 14.f, 3.f));
         }
+    }
+}
+
+void ASkyBoss::UpdateLights(float DeltaTime)
+{
+    const FTransform& Frame = GetActorTransform();
+    auto Light = [&](const FVector& Place, const FVector3f& Color, float Size)
+    {
+        Battlefield->AddGlow(Frame.TransformPosition(Place * Metre) + Motion * DeltaTime, Motion, Size, Size, DeltaTime * 1.5f, Color);
+    };
+    // Slow, as on tall buildings: small quick lights would look like those of a small aircraft.
+    const float Beat = FMath::Fmod(Age, 2.4f);
+    if (Beat < 0.5f)
+    {
+        Light(FVector(-98.0, -415.0, 2.0), FVector3f(30.f, 1.5f, 1.f), 500.f);
+        Light(FVector(-98.0, 415.0, 2.0), FVector3f(1.5f, 24.f, 6.f), 500.f);
+        Light(FVector(74.0, 0.0, 55.0), FVector3f(30.f, 1.5f, 1.f), 350.f);
+    }
+    if (Beat > 1.2f && Beat < 1.35f)
+    {
+        Light(FVector(-119.0, 0.0, 6.0), FVector3f(30.f, 30.f, 34.f), 600.f);
+        Light(FVector(20.0, 0.0, -28.0), FVector3f(30.f, 30.f, 34.f), 600.f);
+    }
+
+    // Now and then a wisp of cloud forms over a wing and is left behind.
+    if (bRisen && (WispTimer -= DeltaTime) <= 0.f)
+    {
+        WispTimer = 0.35f;
+        const FVector At = OnWing(FMath::RandBool() ? 1 : -1, FMath::FRandRange(40.f, 340.f), FMath::FRandRange(-40.f, 10.f), 22.0) * Metre;
+        Battlefield->AddSmoke(Frame.TransformPosition(At), Motion * 0.25, 1200.f, 5000.f, 4.f, 0.13f, 0.9f);
     }
 }
 

@@ -3,7 +3,7 @@
 Run the game with it (one line; a few minutes, mostly the fight at the end; results are in the log as "SORTIE"):
   UnrealEditor-Cmd.exe <SkyCombat.uproject> -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash
       -ExecCmds="py <this file>"
-With SKY_QUICK=1 it only checks the start, the pause menu and the music volume, in about half a minute.
+With SKY_QUICK=1 it only checks the start, the pause menu and the music volume, in about half a minute; with SKY_QUICK=boss only the boss, in about two.
 """
 import os
 import re
@@ -219,6 +219,11 @@ def run():
     unreal.log('SORTIE first report: ' + first)
     check_fresh('start', first)
     yield from wait(1.0)
+    if os.environ.get('SKY_QUICK') == 'boss':
+        yield from run_boss(first)
+        unreal.log('SORTIE finished the boss, %d failed: %s' % (len(failures), failures))
+        return
+
     shot('1_start')
     yield from wait(1.0)
 

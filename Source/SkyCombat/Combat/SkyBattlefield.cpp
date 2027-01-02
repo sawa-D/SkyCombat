@@ -283,7 +283,8 @@ void ASkyBattlefield::Clear()
 
 void ASkyBattlefield::AddSmoke(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, float Opacity, float Brightness)
 {
-    Smoke.Add({ Location, Velocity, StartSize, EndSize, 0.f, Life, FVector3f(Opacity, Brightness, 0.f) });
+    // The last number makes every puff ragged in its own way.
+    Smoke.Add({ Location, Velocity, StartSize, EndSize, 0.f, Life, FVector3f(Opacity, Brightness, FMath::FRandRange(0.01f, 1.f)) });
 }
 
 void ASkyBattlefield::AddTrail(const FVector& From, const FVector& To, float StartSize, float EndSize, float Life, float Opacity, float Brightness)

@@ -41,6 +41,9 @@ if __name__ == '__main__':
         states = json.load(file)
     print('%-26s %6s %7s %7s %7s %7s %7s %8s' % ('ms', 'frames', 'mean', 'median', '95%', '99%', 'max', '>%.1f' % LIMIT))
     for name in ('straight', 'cloud', 'battle1', 'battle2', 'cloud2', 'boss'):
+        # Files of an earlier run may lie about when only one was measured.
+        if name not in states:
+            continue
         header, frames = load(name)
         for column in ('FrameTime', 'GPUTime', 'GameThreadTime', 'RenderThreadTime', 'RHIThreadTime'):
             if column in header:

@@ -1,6 +1,9 @@
 """Imports the models made by Tools/blender/build_models.py and builds their materials. Run in the Unreal Editor (Python).
 
 exec this file, then: build(<folder with the FBX files>, <namespace of build_sky_materials.py>)
+For the boss (Tools/blender/build_boss.py), after that: build_boss(<its folder>, <the same namespace>)
+Delete Content/Models/SM_Boss*, M_BossPaint, MI_Window and MI_Burnt before starting the editor for it: the game's code loads
+them at startup, and the editor crashes when a material held that way is rebuilt.
 """
 import os
 import unreal
@@ -48,6 +51,43 @@ const float Red = max(step(238.0, P.z) * step(P.x, -400.0), step(abs(abs(P.y) - 
 Paint = lerp(Paint, float3(0.19, 0.012, 0.009), Red);
 Paint = lerp(Paint, float3(0.016, 0.018, 0.022), max(smoothstep(716.0, 718.0, P.x), step(565.0, P.x) * step(abs(P.y), 17.0) * step(0.3, Normal.z)));
 return Paint;
+'''
+
+# The same idea for something a hundred times as large. Returns colour and roughness.
+BOSS_PAINT_CODE = '''
+FNoise N;
+const float Pixel = max(length(fwidth(P)) * 0.6, 0.01);
+float2 Flat = abs(Normal.z) > 0.55 ? P.xy : P.xz + float2(370.0, 0.0);
+const float Patch = smoothstep(0.36, 0.56, N.Layers(P.xy * 0.00042 + 31.0, 4));
+float3 Paint = lerp(float3(0.115, 0.130, 0.152), float3(0.190, 0.208, 0.232), Patch);
+Paint = lerp(Paint, Paint * 1.25, smoothstep(0.25, 0.75, -Normal.z));
+float Rough = 0.50;
+// Panels in two sizes: sections of the hull, and the sheets they are made of.
+for (int Size = 0; Size < 2; ++Size)
+{
+    const float Wide = Size == 0 ? 2600.0 : 520.0;
+    const float Row = floor(Flat.y / Wide);
+    const float Length = Wide * (1.2 + 2.0 * N.Hash(float2(Row + 9.0, 4.0 + Size)));
+    const float Along = Flat.x / Length + N.Hash(float2(Row, 2.0 + Size)) * 7.0;
+    const float2 Gap = float2(abs(frac(Along + 0.5) - 0.5) * Length, abs(frac(Flat.y / Wide + 0.5) - 0.5) * Wide);
+    const float Half = Size == 0 ? 22.0 : 6.0;
+    const float Line = (1.0 - smoothstep(Half, Half + Pixel, min(Gap.x, Gap.y))) * saturate(3.0 * Half / Pixel);
+    const float Shade = N.Hash(float2(floor(Along) + 50.0, Row));
+    // Sheets too small to be seen one by one would only flicker.
+    const float Seen = saturate(Wide / (Pixel * 6.0) - 0.5);
+    Paint *= (1.0 - 0.5 * Line) * lerp(1.0, 0.86 + 0.28 * Shade, Seen);
+    Rough += (Shade - 0.5) * 0.16 * Seen;
+}
+// Dirt drawn back by the airflow, soot before the engines.
+const float Dirt = N.Layers(float2(P.x * 0.00035, Flat.y * 0.0042) + 11.0, 4);
+Paint *= 0.62 + 0.72 * Dirt;
+Rough += (0.5 - Dirt) * 0.25;
+// Worn red bands across the outer wings and a light line beside them.
+const float Out = abs(P.y);
+const float Worn = smoothstep(0.30, 0.42, N.Layers(P.xy * 0.0016 + 5.0, 4));
+Paint = lerp(Paint, float3(0.24, 0.016, 0.011) * (0.6 + 0.6 * Dirt), Worn * step(34200.0, Out) * step(Out, 36400.0));
+Paint = lerp(Paint, float3(0.40, 0.41, 0.40) * (0.6 + 0.6 * Dirt), Worn * step(33500.0, Out) * step(Out, 33900.0));
+return float4(Paint, clamp(Rough, 0.25, 0.85));
 '''
 
 FLAME_CODE = '''
@@ -139,30 +179,72 @@ def build_materials(sky):
     return made, flame
 
 
+def import_mesh(source, file, materials):
+    name = file[:-4]
+    options = unreal.FbxImportUI()
+    options.set_editor_property('import_mesh', True)
+    options.set_editor_property('import_as_skeletal', False)
+    options.set_editor_property('import_materials', False)
+    options.set_editor_property('import_textures', False)
+    options.set_editor_property('mesh_type_to_import', unreal.FBXImportType.FBXIT_STATIC_MESH)
+    data = options.get_editor_property('static_mesh_import_data')
+    data.set_editor_property('combine_meshes', True)
+    data.set_editor_property('auto_generate_collision', False)
+    data.set_editor_property('generate_lightmap_u_vs', False)
+    data.set_editor_property('normal_import_method', unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
+    task = unreal.AssetImportTask()
+    for key, value in {'filename': f'{source}/{file}', 'destination_path': FOLDER, 'destination_name': name, 'automated': True, 'replace_existing': True, 'save': False, 'options': options}.items():
+        task.set_editor_property(key, value)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    mesh = unreal.load_asset(f'{FOLDER}/{name}')
+    slots = [str(slot.get_editor_property('material_slot_name')) for slot in mesh.get_editor_property('static_materials')]
+    for index, slot in enumerate(slots):
+        mesh.set_material(index, materials[slot])
+    unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    box = mesh.get_bounding_box()
+    print('IMPORTED', name, slots, box.min, box.max)
+
+
+def files_in(source):
+    return sorted(f for f in os.listdir(source) if f.endswith('.fbx'))
+
+
 def build(source, sky):
     materials, flame = build_materials(sky)
-    for file in sorted(f for f in os.listdir(source) if f.endswith('.fbx')):
-        name = file[:-4]
-        options = unreal.FbxImportUI()
-        options.set_editor_property('import_mesh', True)
-        options.set_editor_property('import_as_skeletal', False)
-        options.set_editor_property('import_materials', False)
-        options.set_editor_property('import_textures', False)
-        options.set_editor_property('mesh_type_to_import', unreal.FBXImportType.FBXIT_STATIC_MESH)
-        data = options.get_editor_property('static_mesh_import_data')
-        data.set_editor_property('combine_meshes', True)
-        data.set_editor_property('auto_generate_collision', False)
-        data.set_editor_property('generate_lightmap_u_vs', False)
-        data.set_editor_property('normal_import_method', unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
-        task = unreal.AssetImportTask()
-        for key, value in {'filename': f'{source}/{file}', 'destination_path': FOLDER, 'destination_name': name, 'automated': True, 'replace_existing': True, 'save': False, 'options': options}.items():
-            task.set_editor_property(key, value)
-        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-        mesh = unreal.load_asset(f'{FOLDER}/{name}')
-        slots = [str(slot.get_editor_property('material_slot_name')) for slot in mesh.get_editor_property('static_materials')]
-        for index, slot in enumerate(slots):
-            mesh.set_material(index, flame if name == 'SM_Flame' else materials[slot])
-        unreal.EditorAssetLibrary.save_loaded_asset(mesh)
-        box = mesh.get_bounding_box()
-        print('IMPORTED', name, slots, box.min, box.max)
+    for file in files_in(source):
+        import_mesh(source, file, {'Hot': flame} if file == 'SM_Flame.fbx' else materials)
     print('ASSETS', [str(a) for a in unreal.EditorAssetLibrary.list_assets(FOLDER)])
+
+
+def build_boss(source, sky):
+    """Only what the boss adds; the other materials must be there already."""
+    node, prop = sky['node'], unreal.MaterialProperty
+    hull = sky['fresh_material']('M_BossPaint', FOLDER)
+    normal = node(hull, unreal.MaterialExpressionVertexNormalWS, -1200, 200)
+    turned = node(hull, unreal.MaterialExpressionTransform, -900, 200, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_LOCAL)
+    LIB.connect_material_expressions(normal, '', turned, '')
+    paint = sky['custom'](hull, sky['NOISE_CODE'] + BOSS_PAINT_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT4, {'P': (local_position(sky, hull, -900, 0), ''), 'Normal': (turned, '')}, -600, 0)
+    color = node(hull, unreal.MaterialExpressionComponentMask, -300, 0, r=True, g=True, b=True, a=False)
+    rough = node(hull, unreal.MaterialExpressionComponentMask, -300, 200, r=False, g=False, b=False, a=True)
+    LIB.connect_material_expressions(paint, '', color, '')
+    LIB.connect_material_expressions(paint, '', rough, '')
+    LIB.connect_material_property(color, '', prop.MP_BASE_COLOR)
+    LIB.connect_material_property(rough, '', prop.MP_ROUGHNESS)
+    LIB.connect_material_property(node(hull, unreal.MaterialExpressionConstant, -300, 400, r=0.25), '', prop.MP_METALLIC)
+    LIB.recompile_material(hull)
+    unreal.EditorAssetLibrary.save_loaded_asset(hull)
+
+    materials = {name: unreal.load_asset(f'{FOLDER}/MI_{name}') for name in PARTS}
+    materials.update(Hull=hull, Hot=unreal.load_asset(f'{FOLDER}/M_Hot'))
+    for name, rgb, light, roughness in (('Window', (0.02, 0.02, 0.02), (6.0, 3.5, 1.4), 0.3), ('Burnt', (0.012, 0.011, 0.010), (0, 0, 0), 0.9)):
+        path = f'{FOLDER}/MI_{name}'
+        made = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else unreal.AssetToolsHelpers.get_asset_tools().create_asset(f'MI_{name}', FOLDER, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        LIB.set_material_instance_parent(made, unreal.load_asset(f'{FOLDER}/M_Part'))
+        LIB.set_material_instance_vector_parameter_value(made, 'Color', unreal.LinearColor(*rgb, 1))
+        LIB.set_material_instance_vector_parameter_value(made, 'Glow', unreal.LinearColor(*light, 1))
+        LIB.set_material_instance_scalar_parameter_value(made, 'Roughness', roughness)
+        LIB.update_material_instance(made)
+        unreal.EditorAssetLibrary.save_loaded_asset(made)
+        materials[name] = made
+    for file in files_in(source):
+        import_mesh(source, file, materials)

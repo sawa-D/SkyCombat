@@ -30,6 +30,9 @@ PHASES = [
     ('cloud2', 2, 'cloud', 6, 25),
     ('boss', 0, 'boss', 25, 90),
 ]
+# SKY_ONLY=boss measures only that one, after the warm-up.
+if os.environ.get('SKY_ONLY'):
+    PHASES = [phase for phase in PHASES if phase[0] in ('warmup', os.environ['SKY_ONLY'])]
 
 state = {'index': -1, 'began': 0.0, 'capturing': False, 'start': None, 'path': None, 'profiled': False}
 records = {}
