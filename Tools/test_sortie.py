@@ -91,6 +91,125 @@ def check_fresh(name, first):
     check(name + ': back at the start', place < 100.0, '%.0f m' % place)
 
 
+def boss():
+    """The boss's report as a dictionary of texts; empty without one."""
+    found = live(unreal.SkyBoss)
+    return dict(re.findall(r'(\w+)=(\S+)', found[0].get_report())) if found else {}
+
+
+def face(place, distance, height):
+    """Puts the player at a distance (m) from a place, higher by so much, looking at it."""
+    here = place + unreal.Vector(-distance * 100.0, 0.0, height * 100.0)
+    look = unreal.MathLibrary.find_look_at_rotation(here, place)
+    pawn().set_actor_location_and_rotation(here, look, False, True)
+
+
+def run_boss(first):
+    """Rises, warns and fires, is hidden from by cloud, loses parts, goes down; its hull stops shots and aircraft."""
+    for _ in range(5):
+        console('sky.SkipStage')
+        yield
+    yield from wait(0.5)
+    check('boss comes', boss().get('engines') == '4' and sortie()['flying'] == '1', str(boss()))
+    low = float(boss()['height'])
+    yield from wait(5.0)
+    shot('8_rising')
+    check('boss rises out of the clouds', (yield from until(lambda: boss().get('risen') == '1', 40)) and float(boss()['height']) > low + 1000.0, str(boss()))
+    unreal.log('SORTIE boss: %s' % boss())
+
+    # Held in front of it, out of reach of the turrets, in clear air.
+    enemy = live(unreal.SkyBoss)[0]
+    end, warned, threatened = time.time() + 30, False, False
+    shots = {}
+    while time.time() < end and not threatened:
+        face(enemy.get_actor_location(), 1500.0, 500.0)
+        warned = warned or float(boss()['charge']) > 0.3
+        if warned and 'warn' not in shots:
+            shots['warn'] = shot('9_warning')
+        threatened = boss()['salvos'] != '0'
+        yield
+    check('salvo after a warning', warned and threatened, str(boss()))
+    yield from wait(0.5)
+    shot('10_salvo')
+    yield from wait(1.0)
+
+    # Above it only what is on top can be aimed at, and the other way round.
+    face(enemy.get_actor_location(), 300.0, 1200.0)
+    yield from wait(0.4)
+    above = int(boss()['seen'])
+    shot('11_above')
+    yield from wait(0.5)
+    # Somewhere below that is not inside cloud.
+    for aside in (300.0, -300.0, 600.0, -600.0, 0.0, 900.0, -900.0):
+        face(enemy.get_actor_location(), aside, -550.0)
+        yield from wait(0.4)
+        if not pawn().is_in_cloud() and int(boss()['seen']) > 0:
+            break
+    below = int(boss()['seen'])
+    shot('12_below')
+    yield from wait(0.5)
+    check('the hull hides the far side', 5 <= above <= 10 and 5 <= below <= 11, '%d %d' % (above, below))
+
+    for kind, name, left in ((3, 'turrets', '5'), (2, 'launchers', '3'), (1, 'radar', '0'), (0, 'engines', '3')):
+        enemy.break_part(kind)
+        yield from wait(0.3)
+        check('a broken part is gone: ' + name, boss()[name] == left, str(boss()))
+    face(enemy.get_actor_location(), 1000.0, 400.0)
+    yield from wait(0.5)
+    shot('13_damaged')
+    yield from wait(0.5)
+
+    # The player comes back from whatever the boss did meanwhile.
+    check('still fighting', sortie()['state'] == 'running', str(sortie()))
+    if sortie()['state'] == 'running':
+        for _ in range(3):
+            enemy.break_part(0)
+            yield
+        check('four engines win', sortie()['won'] == '1' and sortie()['shot'] == '1' and boss()['dying'] == '1', str(sortie()))
+        face(enemy.get_actor_location(), 1300.0, 500.0)
+        yield from wait(2.5)
+        shot('14_sinking')
+    check('results after the boss', (yield from until(lambda: controller().get_menu() == unreal.SkyMenu.RESULT, 15)))
+    yield from wait(1.2)
+    press('Enter')
+    yield
+    check_fresh('retry after the boss', first)
+    check('no boss left behind', not boss())
+
+    # Into its side.
+    for _ in range(5):
+        console('sky.SkipStage')
+        yield
+    yield from until(lambda: boss().get('risen') == '1', 40)
+    enemy = live(unreal.SkyBoss)[0]
+    # In its way, looking at its nose, fast enough not to drop below it.
+    ahead = enemy.get_actor_location() + enemy.get_actor_forward_vector() * 40000.0
+    pawn().set_actor_location_and_rotation(ahead, unreal.MathLibrary.find_look_at_rotation(ahead, enemy.get_actor_location()), False, True)
+    pawn().get_movement_component().set_editor_property('forward_speed', 20000.0)
+    check('flying into the hull is a crash', (yield from until(lambda: sortie()['crashed'] == '1', 12)), str(sortie()))
+    check('results after the crash', (yield from until(lambda: controller().get_menu() == unreal.SkyMenu.RESULT, 10)))
+    yield from wait(1.2)
+    press('Enter')
+    yield
+    check_fresh('retry after hitting the boss', first)
+
+    # Run over from behind by it.
+    for _ in range(5):
+        console('sky.SkipStage')
+        yield
+    yield from until(lambda: boss().get('risen') == '1', 40)
+    enemy = live(unreal.SkyBoss)[0]
+    ahead = enemy.get_actor_location() + enemy.get_actor_forward_vector() * 15500.0
+    pawn().set_actor_location_and_rotation(ahead, enemy.get_actor_rotation(), False, True)
+    pawn().get_movement_component().set_editor_property('forward_speed', 4500.0)
+    check('being run over by the boss is a crash', (yield from until(lambda: sortie()['crashed'] == '1', 5)), str(sortie()))
+    yield from until(lambda: controller().get_menu() == unreal.SkyMenu.RESULT, 10)
+    yield from wait(1.2)
+    press('Enter')
+    yield
+    check_fresh('retry after being run over', first)
+
+
 def run():
     global start
     first = pawn().get_combat_report()
@@ -247,6 +366,8 @@ def run():
     press('Enter')
     yield
     check_fresh('retry after two enemies', first)
+
+    yield from run_boss(first)
 
     # For real: the computer flies, up to the results, whoever wins.
     console('sky.Autopilot 1')

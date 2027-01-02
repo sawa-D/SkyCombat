@@ -1,4 +1,5 @@
 // Weapons, lock-on and damage of one aircraft. The player and the enemy use the same component and the same rules.
+// Large things have several, one for each part that can be broken.
 
 #pragma once
 
@@ -32,6 +33,10 @@ public:
     /** Seconds after a bullet hit during which further bullets do nothing. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
     float BulletHitCooldown = 0.f;
+
+    /** Seconds after a missile hit during which further missiles do nothing. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
+    float MissileHitCooldown = 0.f;
 
     // --- Gun ---
 
@@ -74,6 +79,22 @@ public:
     bool bPlayerSide = false;
     /** Hits do nothing, until Restore. */
     bool bInvulnerable = false;
+
+    // --- Parts of something large ---
+
+    /** Where the part is on its owner (cm); its own middle for an aircraft. */
+    FVector Place = FVector::ZeroVector;
+    /** How close (cm) a shot has to pass to count as a hit, if that is more than for an aircraft. */
+    double HitRadius = 0.0;
+    /** Shown to the player. Empty for a whole aircraft. */
+    FString PartName;
+    bool IsPart() const { return !PartName.IsEmpty(); }
+    /** Has to be broken to win: heard, and shown on the radar. */
+    bool bVital = true;
+    /** Computer pilots turn away at this distance (cm), if that is further out than usual. */
+    double KeepAway = 0.0;
+    /** Warns the player as an enemy with a lock does. */
+    bool bAboutToFire = false;
 
     // --- Controls, set by the owning aircraft ---
 
@@ -146,6 +167,7 @@ private:
     float ShotTimer = 0.f;
     float SightTimer = 0.f;
     float BulletCooldownLeft = 0.f;
+    float MissileCooldownLeft = 0.f;
     bool bSeesTarget = false;
     bool bFiring = false;
 };

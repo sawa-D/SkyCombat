@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "RenderUtils.h"
 #include "../Combat/SkyBattlefield.h"
+#include "../Combat/SkyBoss.h"
 #include "../Combat/SkyCombatantComponent.h"
 #include "../Sky/SkyCloudscape.h"
 #include "../Sortie/SkyPlayerController.h"
@@ -133,7 +134,11 @@ void ASkyFlightHUD::DrawSortie(const ASkySortie& Sortie, float Scale)
     }
     const float Left = 44.f * Scale;
     DrawTextAt(Stage->Objective, TEXT("Regular"), 20.f, Left, 38.f * Scale, false, Scale, HudGreen);
-    if (Sortie.GetEnemiesLeft() > 0)
+    if (const ASkyBoss* Boss = Sortie.GetBoss())
+    {
+        DrawTextAt(FString::Printf(TEXT("エンジン 残り %d"), Boss->CountParts(ESkyBossPart::Engine)), TEXT("Regular"), 20.f, Left, 66.f * Scale, false, Scale, HudGreen);
+    }
+    else if (Sortie.GetEnemiesLeft() > 0)
     {
         DrawTextAt(FString::Printf(TEXT("残り %d 機"), Sortie.GetEnemiesLeft()), TEXT("Regular"), 20.f, Left, 66.f * Scale, false, Scale, HudGreen);
     }
@@ -360,7 +365,7 @@ void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Rada
     LineColor = HudRed;
     for (const USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Self))
     {
-        if (bRadar && !Enemy->IsDown() && !Enemy->IsHidden())
+        if (bRadar && !Enemy->IsDown() && !Enemy->IsHidden() && (Enemy->bVital || Enemy == Self->GetTarget()))
         {
             DrawBlip(Pawn, Enemy->GetLocation(), Radar, Enemy == Self->GetTarget() ? 5.5f : 4.f, Scale);
         }
@@ -431,13 +436,18 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
     for (const USkyCombatantComponent* Other : Pawn.GetBattlefield()->GetFoes(*Self))
     {
         const FVector OtherView = ToView(Other->GetLocation());
+        // From far away the frames of a boss's parts would cover it up.
+        if (Other->IsPart() && OtherView.SizeSquared() > FMath::Square(220000.0))
+        {
+            continue;
+        }
         if (Other == Enemy || Other->IsDown() || !Pawn.Sees(*Other) || OtherView.X <= 1.0 || Pawn.IsBehindDarkMonitor(Other->GetLocation()))
         {
             continue;
         }
         if (const FVector2D Place = ToScreen(OtherView); IsOnScreen(OtherView, Place))
         {
-            const double Half = FMath::Max(15.0 * Scale, 1500.0 / OtherView.Size() * Focal);
+            const double Half = FMath::Max((Other->IsPart() ? 9.0 : 15.0) * Scale, FMath::Max(1500.0, Other->HitRadius) / OtherView.Size() * Focal);
             DrawCorners(Place, Half, FMath::Min(Half * 0.45, 14.0 * Scale), 1.5f * Scale, 0.7f);
         }
     }
@@ -474,11 +484,15 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
     }
 
     const bool bLocked = Self->GetLock() >= 1.f;
-    const double Half = FMath::Max(24.0 * Scale, 1500.0 / Distance * Focal);
+    const double Half = FMath::Max(24.0 * Scale, FMath::Max(1500.0, Enemy->HitRadius) / Distance * Focal);
     const float Thickness = (bLocked ? 3.f : 2.f) * Scale;
     DrawCorners(Point, Half, FMath::Min(Half * 0.55, 26.0 * Scale), Thickness, 1.f);
     const float TextLeft = Point.X + Half + 10.f * Scale;
     DrawTextAt(FString::Printf(TEXT("%.1f KM"), Distance / 100000.0), TEXT("Bold"), 21.f, TextLeft, Point.Y - 23.f * Scale, false, Scale, HudRed);
+    if (Enemy->IsPart())
+    {
+        DrawTextAt(FString::Printf(TEXT("%s %d%%"), *Enemy->PartName, FMath::CeilToInt32(Enemy->GetHealthFraction() * 100.f)), TEXT("Regular"), 19.f, TextLeft, Point.Y - 48.f * Scale, false, Scale, HudRed);
+    }
 
     // A diamond closes in while the lock builds, and is gone once it holds, so that the target stays clear to see.
     if (Self->GetLock() > 0.f)
@@ -552,6 +566,14 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
             DrawCentered(FString::Printf(TEXT("MISSILE  %.1f km"), Distance), 40.f, CenterX, Top, Scale, HudRed);
         }
     }
+    else if (const ASkyBoss* Boss = Pawn.GetBattlefield()->Boss.Get(); Boss && Boss->GetSalvoCharge() > 0.05f)
+    {
+        // Blinks faster the closer it comes.
+        if (FMath::Frac(Now * (2.0 + 4.0 * FMath::Square(Boss->GetSalvoCharge()))) < 0.65 || Boss->GetSalvoCharge() > 0.9f)
+        {
+            DrawCentered(TEXT("SALVO WARNING"), 36.f, CenterX, Top, Scale, HudOrange);
+        }
+    }
     else if (Pawn.IsBeingLocked())
     {
         DrawCentered(TEXT("WARNING"), 32.f, CenterX, Top, Scale, HudOrange);
@@ -559,6 +581,11 @@ void ASkyFlightHUD::DrawMessages(const ASkyFlightPawn& Pawn, float Scale)
     else if (const USkyFlightMovementComponent* Movement = Cast<USkyFlightMovementComponent>(Pawn.GetMovementComponent()); Movement && Movement->GetLift() < 0.6f)
     {
         DrawCentered(TEXT("STALL"), 32.f, CenterX, Top, Scale, HudOrange);
+    }
+    const ASkyBoss* Large = Pawn.GetBattlefield()->Boss.Get();
+    if (const FString News = Large ? Large->GetNews() : FString(); !News.IsEmpty())
+    {
+        DrawCentered(News, 32.f, CenterX, Top + 56.f * Scale, Scale, HudGreen);
     }
     const ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>();
     if (Mode && Mode->GetSortie() && Mode->GetSortie()->GetSinceKill() < 3.5f)

@@ -31,5 +31,8 @@ USkySortieSettings::USkySortieSettings()
     Formation.Skill.AimAssist = 0.f;
     Formation.Skill.MissileInterval = 7.f;
     Wait(TEXT("強敵接近"), TEXT("決戦に備えよ"));
-    Fight(TEXT("ボス戦"), TEXT("ボスを撃墜せよ"), 1);
+    FSkySortieStage& Boss = Stages.AddDefaulted_GetRef();
+    Boss.Kind = ESkyStageKind::Boss;
+    Boss.Message = TEXT("巨大兵器 出現");
+    Boss.Objective = TEXT("エンジンをすべて破壊せよ");
 }

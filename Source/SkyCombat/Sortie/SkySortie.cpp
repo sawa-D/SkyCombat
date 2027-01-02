@@ -1,6 +1,8 @@
 #include "SkySortie.h"
 
 #include "../Combat/SkyBattlefield.h"
+#include "../Combat/SkyBoss.h"
+#include "../Combat/SkyBossSettings.h"
 #include "../Combat/SkyCombatantComponent.h"
 #include "../Combat/SkyEnemyPawn.h"
 #include "../Flight/SkyFlightPawn.h"
@@ -77,6 +79,25 @@ void ASkySortie::EnterStage(int32 Index)
     {
         EnemiesLeft = FMath::Max(Stage.Enemies, 1);
         NextEnemyIn = 0.f;
+    }
+    else if (Stage.Kind == ESkyStageKind::Boss)
+    {
+        SendBoss();
+    }
+}
+
+const ASkyBoss* ASkySortie::GetBoss() const
+{
+    return Boss.IsValid() && !Boss->IsDying() ? Boss.Get() : nullptr;
+}
+
+void ASkySortie::SendBoss()
+{
+    EnemiesLeft = EnemiesFlying = 1;
+    Boss = GetWorld()->SpawnActor<ASkyBoss>();
+    if (Boss.IsValid())
+    {
+        Boss->OnDefeated.AddUObject(this, &ASkySortie::OnEnemyDown);
     }
 }
 
@@ -178,7 +199,8 @@ void ASkySortie::Tick(float DeltaTime)
     {
         SinceDecided += DeltaTime;
         const USkySortieSettings* Settings = GetDefault<USkySortieSettings>();
-        if (SinceDecided >= (Result.bWon ? Settings->WinDelay : Settings->LossDelay))
+        const float WinDelay = Boss.IsValid() && Boss->IsDying() ? GetDefault<USkyBossSettings>()->WinDelay : Settings->WinDelay;
+        if (SinceDecided >= (Result.bWon ? WinDelay : Settings->LossDelay))
         {
             State = ESkySortieState::Result;
             UGameplayStatics::SetGamePaused(this, true);
@@ -222,6 +244,10 @@ void ASkySortie::RemoveEnemies()
     {
         It->Destroy();
     }
+    for (TActorIterator<ASkyBoss> It(GetWorld()); It; ++It)
+    {
+        It->Destroy();
+    }
 }
 
 void ASkySortie::Restart()
@@ -242,6 +268,7 @@ FString ASkySortie::GetReport() const
     {
         Flying += It->GetCombatant()->IsDown() ? 0 : 1;
     }
+    Flying += GetBoss() ? 1 : 0;
     return FString::Printf(TEXT("state=%s stage=%d left=%d flying=%d kills=%d time=%.1f paused=%d | won=%d crashed=%d rank=%s seconds=%.1f shot=%d breaks=%d monitors=%d bullets=%d missiles=%d"),
         State == ESkySortieState::Running ? TEXT("running") : State == ESkySortieState::Ending ? TEXT("ending") : TEXT("result"),
         StageIndex, EnemiesLeft, Flying, Kills, Elapsed, UGameplayStatics::IsGamePaused(this), Result.bWon, Result.bCrashed, Result.GetRank(*GetDefault<USkySortieSettings>()),

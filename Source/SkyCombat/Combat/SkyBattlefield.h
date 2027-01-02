@@ -8,6 +8,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkyCombat, Log, All);
 
+class ASkyBoss;
 class ASkyCloudscape;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
@@ -101,7 +102,7 @@ public:
     void Register(USkyCombatantComponent* Combatant);
     void Unregister(USkyCombatantComponent* Combatant);
 
-    using FCombatants = TArray<USkyCombatantComponent*, TInlineAllocator<8>>;
+    using FCombatants = TArray<USkyCombatantComponent*, TInlineAllocator<20>>;
     /** Everyone on the other side, including those shot down and still falling. */
     FCombatants GetFoes(const USkyCombatantComponent& Self) const;
     /** The others on the same side that are still flying. */
@@ -110,6 +111,11 @@ public:
     float GetCloudDensity(const FVector& Location) const;
     /** False when there is enough cloud between two points to hide one from the other. */
     bool IsClearBetween(const FVector& From, const FVector& To) const;
+    /** The boss is in the way. */
+    bool IsHullBetween(const FVector& From, const FVector& To) const;
+
+    /** While there is one. */
+    TWeakObjectPtr<ASkyBoss> Boss;
 
     void FireBullet(USkyCombatantComponent* Shooter, const FVector& Location, const FVector& Velocity);
     void FireMissile(USkyCombatantComponent* Shooter, USkyCombatantComponent* Target, const FVector& Location, const FVector& Direction, double Speed);

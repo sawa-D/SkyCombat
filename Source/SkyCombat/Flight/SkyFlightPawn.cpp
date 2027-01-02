@@ -17,6 +17,7 @@
 #include "InputModifiers.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "../Combat/SkyBattlefield.h"
+#include "../Combat/SkyBoss.h"
 #include "../Combat/SkyCockpitAudio.h"
 #include "../Combat/SkyCombatantComponent.h"
 #include "../Combat/SkyEnemyPawn.h"
@@ -98,6 +99,8 @@ ASkyFlightPawn::ASkyFlightPawn()
     Combatant->BulletDamage = 1.f;
     Combatant->MissileDamage = 2.f;
     Combatant->BulletHitCooldown = 1.2f;
+    // Or a salvo would destroy it at once.
+    Combatant->MissileHitCooldown = 1.f;
 
     Audio = CreateDefaultSubobject<USkyCockpitAudio>(TEXT("Audio"));
     Audio->SetupAttachment(Collision);
@@ -287,7 +290,7 @@ bool ASkyFlightPawn::IsBeingLocked() const
     {
         for (const USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Combatant))
         {
-            if (!Enemy->IsDown() && Enemy->GetLock() > 0.4f)
+            if (!Enemy->IsDown() && (Enemy->GetLock() > 0.4f || Enemy->bAboutToFire))
             {
                 return true;
             }
@@ -299,7 +302,7 @@ bool ASkyFlightPawn::IsBeingLocked() const
 double ASkyFlightPawn::GetTargetCost(const USkyCombatantComponent& Enemy) const
 {
     const FVector To = (Enemy.GetLocation() - Combatant->GetLocation()).GetSafeNormal();
-    return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(To | Combatant->GetNose(), -1.0, 1.0))) + (KnowsLocation(Enemy) ? 0.0 : 90.0);
+    return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(To | Combatant->GetNose(), -1.0, 1.0))) + ((Enemy.IsPart() ? Sees(Enemy) : KnowsLocation(Enemy)) ? 0.0 : 90.0);
 }
 
 void ASkyFlightPawn::UpdateTarget(float DeltaTime)
@@ -314,7 +317,8 @@ void ASkyFlightPawn::UpdateTarget(float DeltaTime)
     double BestCost = 0.0;
     for (USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Combatant))
     {
-        const double Cost = GetTargetCost(*Enemy);
+        // The computer goes for what wins; a player decides by pointing the nose.
+        const double Cost = GetTargetCost(*Enemy) + (!Enemy->bVital && CVarAutopilot.GetValueOnGameThread() ? 60.0 : 0.0);
         if (!Enemy->IsDown() && (!Best || Cost < BestCost))
         {
             Best = Enemy;
@@ -331,12 +335,47 @@ void ASkyFlightPawn::UpdateTarget(float DeltaTime)
         return;
     }
     // Clearly better, and for a moment, or it would flicker between two that fly side by side.
-    const bool bBusy = KeepTargetTime > 0.f || bTracking || Combatant->GetLock() > 0.f;
-    const bool bBetter = !bBusy && Best && Best != Current && BestCost + 15.0 < GetTargetCost(*Current);
+    // Parts of a boss are close together and nearly always being locked on, so there the nose decides more freely.
+    const bool bPart = Current->IsPart();
+    const bool bBusy = KeepTargetTime > 0.f || bTracking || (Combatant->GetLock() > 0.f && !bPart);
+    const bool bBetter = !bBusy && Best && Best != Current && BestCost + (bPart ? 4.0 : 15.0) < GetTargetCost(*Current);
     BetterTargetTime = bBetter ? BetterTargetTime + DeltaTime : 0.f;
     if (BetterTargetTime > 0.4f)
     {
         Combatant->SetTarget(Best);
+        BetterTargetTime = 0.f;
+    }
+}
+
+void ASkyFlightPawn::SwitchPart(const TArrayView<USkyCombatantComponent*>& Enemies)
+{
+    const USkyCombatantComponent* Current = Combatant->GetTarget();
+    const double From = Current ? GetTargetCost(*Current) : -1.0;
+    USkyCombatantComponent* Nearest = nullptr;
+    USkyCombatantComponent* Next = nullptr;
+    double NearestCost = 0.0, NextCost = 0.0;
+    for (USkyCombatantComponent* Enemy : Enemies)
+    {
+        const double Cost = GetTargetCost(*Enemy);
+        if (Enemy == Current || !Sees(*Enemy))
+        {
+            continue;
+        }
+        if (!Nearest || Cost < NearestCost)
+        {
+            Nearest = Enemy;
+            NearestCost = Cost;
+        }
+        if (Cost > From && (!Next || Cost < NextCost))
+        {
+            Next = Enemy;
+            NextCost = Cost;
+        }
+    }
+    if (USkyCombatantComponent* Chosen = Next ? Next : Nearest)
+    {
+        Combatant->SetTarget(Chosen);
+        KeepTargetTime = 8.f;
         BetterTargetTime = 0.f;
     }
 }
@@ -349,7 +388,11 @@ void ASkyFlightPawn::SwitchTarget()
     }
     ASkyBattlefield::FCombatants Enemies = Battlefield->GetFoes(*Combatant);
     Enemies.RemoveAll([](const USkyCombatantComponent* Enemy) { return Enemy->IsDown(); });
-    if (Enemies.Num() > 1)
+    if (!Enemies.IsEmpty() && Enemies[0]->IsPart())
+    {
+        SwitchPart(Enemies);
+    }
+    else if (Enemies.Num() > 1)
     {
         Combatant->SetTarget(Enemies[(Enemies.Find(Combatant->GetTarget()) + 1) % Enemies.Num()]);
         // Long enough to turn all the way round to it.
@@ -369,6 +412,8 @@ void ASkyFlightPawn::UpdateCombat(float DeltaTime)
         Audio->PlayHit();
     }
 
+    // Overtaken by the boss, the aircraft itself touches nothing.
+    bTouched |= Battlefield && Battlefield->Boss.IsValid() && Battlefield->Boss->Contains(GetActorLocation());
     if (!bStopped && (bTouched || GetActorLocation().Z < CrashHeight))
     {
         HitSea();
@@ -429,7 +474,8 @@ FString ASkyFlightPawn::GetCombatReport() const
     const ASkyEnemyPawn* EnemyPawn = Enemy ? Cast<ASkyEnemyPawn>(Enemy->GetOwner()) : nullptr;
     if (!EnemyPawn)
     {
-        return FString::Printf(TEXT("no enemy | hp=%.0f%% ice=%.2f wet=%.2f v=%.0f bullets=%d missiles=%d | %s"), Combatant->GetHealthFraction() * 100.f, GetIce(), Wetness,
+        return (Enemy && Enemy->IsPart() ? FString::Printf(TEXT("target=%s seen=%d lock=%.1f | "), *Enemy->GetName(), Combatant->SeesTarget(), Combatant->GetLock()) : FString())
+            + FString::Printf(TEXT("no enemy | hp=%.0f%% ice=%.2f wet=%.2f v=%.0f bullets=%d missiles=%d | %s"), Combatant->GetHealthFraction() * 100.f, GetIce(), Wetness,
             Combatant->GetVelocity().Size() / 100.0, Combatant->GetBullets(), Combatant->GetMissiles(), *CockpitDamage.GetReport());
     }
     auto Side = [](const USkyCombatantComponent& One, const FSkyPilot& Pilot, float Ice)
@@ -494,17 +540,24 @@ void ASkyFlightPawn::StartOver()
 FSkyJetCue ASkyFlightPawn::Hear(const USkyCombatantComponent& Enemy) const
 {
     const APawn* EnemyPawn = Cast<APawn>(Enemy.GetOwner());
-    // Hidden once it has blown up.
-    if (!EnemyPawn || EnemyPawn->IsHidden())
+    // Hidden once it has blown up. The engines of a boss fall silent one by one.
+    if (Enemy.GetOwner()->IsHidden() || (Enemy.IsPart() && Enemy.IsDown()))
     {
         return FSkyJetCue();
     }
-    const USkyFlightMovementComponent* Movement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
+    const USkyFlightMovementComponent* Movement = EnemyPawn ? Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent()) : nullptr;
     const FTransform Head = Camera->GetComponentTransform();
-    return FSkyJetCue::Make(Head.InverseTransformVectorNoScale(Enemy.GetLocation() - Head.GetLocation()),
+    FSkyJetCue Cue = FSkyJetCue::Make(Head.InverseTransformVectorNoScale(Enemy.GetLocation() - Head.GetLocation()),
         Head.InverseTransformVectorNoScale(Enemy.GetVelocity() - Combatant->GetVelocity()),
         Movement ? Movement->GetThrottle() : 0.5f,
         FMath::Max(Enemy.GetCloudDensity(), Sees(Enemy) ? 0.f : 0.6f));
+    if (Enemy.IsPart())
+    {
+        // Large engines, several at a time.
+        Cue.Level *= 0.5f;
+        Cue.Pitch *= 0.65f;
+    }
+    return Cue;
 }
 
 void ASkyFlightPawn::UpdateAudio()
@@ -520,7 +573,7 @@ void ASkyFlightPawn::UpdateAudio()
         for (USkyCombatantComponent* Enemy : Battlefield->GetFoes(*Combatant))
         {
             const int32 Free = Heard.IndexOfByPredicate([](const TWeakObjectPtr<USkyCombatantComponent>& One) { return !One.IsValid(); });
-            if (!Heard.Contains(Enemy) && Free != INDEX_NONE)
+            if (Enemy->bVital && !Heard.Contains(Enemy) && Free != INDEX_NONE)
             {
                 Heard[Free] = Enemy;
             }

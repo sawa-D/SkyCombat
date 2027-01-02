@@ -40,7 +40,7 @@ if __name__ == '__main__':
     with open(os.path.join(FOLDER, 'sky_state%s.json' % SUFFIX)) as file:
         states = json.load(file)
     print('%-26s %6s %7s %7s %7s %7s %7s %8s' % ('ms', 'frames', 'mean', 'median', '95%', '99%', 'max', '>%.1f' % LIMIT))
-    for name in ('straight', 'cloud', 'battle1', 'battle2', 'cloud2'):
+    for name in ('straight', 'cloud', 'battle1', 'battle2', 'cloud2', 'boss'):
         header, frames = load(name)
         for column in ('FrameTime', 'GPUTime', 'GameThreadTime', 'RenderThreadTime', 'RHIThreadTime'):
             if column in header:

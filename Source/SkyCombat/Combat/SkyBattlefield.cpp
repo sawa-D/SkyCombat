@@ -7,6 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "SkyBoss.h"
 #include "SkyCombatantComponent.h"
 #include "../Sky/SkyCloudscape.h"
 #include "UObject/ConstructorHelpers.h"
@@ -227,6 +228,12 @@ bool ASkyBattlefield::IsClearBetween(const FVector& From, const FVector& To) con
     return true;
 }
 
+bool ASkyBattlefield::IsHullBetween(const FVector& From, const FVector& To) const
+{
+    FVector Point;
+    return Boss.IsValid() && Boss->TraceHull(From, To, Point);
+}
+
 void ASkyBattlefield::FireBullet(USkyCombatantComponent* Shooter, const FVector& Location, const FVector& Velocity)
 {
     Bullets.Add({ Shooter, Location, Velocity, BulletLife, Shooter->bPlayerSide });
@@ -332,12 +339,18 @@ void ASkyBattlefield::UpdateBullets(float DeltaTime)
             {
                 continue;
             }
-            if (ClosestApproach(Bullet.Location - Other->GetLocation(), Motion - Other->GetVelocity() * DeltaTime) < BulletHitRadius)
+            if (ClosestApproach(Bullet.Location - Other->GetLocation(), Motion - Other->GetVelocity() * DeltaTime) < FMath::Max(BulletHitRadius, Other->HitRadius))
             {
                 AddGlow(Other->GetLocation() + FMath::VRand() * 300.0, Other->GetVelocity(), 250.f, 60.f, 0.18f, FVector3f(50.f, 28.f, 8.f));
                 Other->TakeBullet(-Motion.GetSafeNormal());
                 bDone = true;
             }
+        }
+        // The hull swallows what misses the parts.
+        if (FVector Point; !bDone && Bullet.bFriendly && Boss.IsValid() && Boss->TraceHull(Bullet.Location, Bullet.Location + Motion, Point))
+        {
+            AddGlow(Point, Boss->GetVelocity(), 220.f, 60.f, 0.15f, FVector3f(30.f, 20.f, 10.f));
+            bDone = true;
         }
         Bullet.Location += Motion;
         if (bDone)
@@ -409,12 +422,17 @@ void ASkyBattlefield::UpdateMissiles(float DeltaTime)
             {
                 continue;
             }
-            if (ClosestApproach(Missile.Location - Other->GetLocation(), Motion - Other->GetVelocity() * DeltaTime) < MissileHitRadius)
+            if (ClosestApproach(Missile.Location - Other->GetLocation(), Motion - Other->GetVelocity() * DeltaTime) < FMath::Max(MissileHitRadius, Other->HitRadius))
             {
                 Explode(Other->GetLocation(), Other->GetVelocity(), 1600.f);
                 Other->TakeMissile(-Motion.GetSafeNormal());
                 bDone = true;
             }
+        }
+        if (FVector Point; !bDone && Missile.bFriendly && Boss.IsValid() && Boss->TraceHull(Missile.Location, Missile.Location + Motion, Point))
+        {
+            Explode(Point, Boss->GetVelocity(), 1600.f);
+            bDone = true;
         }
 
         Missile.Location += Motion;

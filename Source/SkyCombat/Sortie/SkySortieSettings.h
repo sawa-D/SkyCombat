@@ -13,6 +13,8 @@ enum class ESkyStageKind : uint8
     Wait,
     /** Enemies come, alone or in groups; goes on when all are shot down. */
     Fight,
+    /** The boss; goes on when all its engines are broken. Its strength is under Project Settings > Game > Sky Boss. */
+    Boss,
 };
 
 /** How dangerous the enemies of a stage are, and how hard to hit. */

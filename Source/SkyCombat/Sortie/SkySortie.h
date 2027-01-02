@@ -7,6 +7,7 @@
 #include "SkySortieSettings.h"
 #include "SkySortie.generated.h"
 
+class ASkyBoss;
 class ASkyEnemyPawn;
 class ASkyFlightPawn;
 
@@ -65,6 +66,8 @@ public:
     float GetStageTime() const { return StageTime; }
     /** Enemies still to be shot down in this stage. */
     int32 GetEnemiesLeft() const { return EnemiesLeft; }
+    /** The boss while it is being fought, or null. */
+    const ASkyBoss* GetBoss() const;
     /** Seconds since the last kill; large when there was none. */
     float GetSinceKill() const { return SinceKill; }
 
@@ -75,10 +78,13 @@ private:
     void Begin();
     void EnterStage(int32 Index);
     void SendEnemies();
+    void SendBoss();
     void OnEnemyDown();
     void Decide(bool bWon);
     void RemoveEnemies();
     ASkyFlightPawn* GetPlayer() const;
+
+    TWeakObjectPtr<ASkyBoss> Boss;
 
     /** Copied at the start, so that editing them does not upset a sortie under way. */
     TArray<FSkySortieStage> Stages;

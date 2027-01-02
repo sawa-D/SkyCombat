@@ -2,6 +2,7 @@
 
 #include "../Flight/SkyFlightMovementComponent.h"
 #include "SkyBattlefield.h"
+#include "SkyBoss.h"
 #include "SkyCombatantComponent.h"
 
 namespace
@@ -13,6 +14,8 @@ namespace
     /** Companions passing closer than this within the next seconds turn away from each other. */
     constexpr double ClearDistance = 20000.0;
     constexpr double ClearTime = 2.5;
+    /** Turns away from the boss's hull this long (s) before flying into it. */
+    constexpr double HullTime = 3.5;
     constexpr double LowestAltitude = 90000.0;
     constexpr double HighestAltitude = 480000.0;
     /** Leaves cloud above the first amount of ice, and is ready to enter again below the second. */
@@ -138,6 +141,12 @@ void FSkyPilot::Fly(float DeltaTime, USkyFlightMovementComponent& Movement, USky
     }
 
     Direction = KeepClear(Self, Battlefield, Direction);
+    if (Battlefield.IsHullBetween(Location, Location + Self.GetVelocity() * HullTime))
+    {
+        // Over or under the boss, whichever side it is on already.
+        const double Way = Location.Z > Battlefield.Boss->GetActorLocation().Z ? 1.0 : -1.0;
+        Direction = Self.GetNose().GetSafeNormal2D() + FVector(0.0, 0.0, Way * 1.5);
+    }
 
     Movement.SetThrottleInput(Throttle);
     Steer(Movement, Location, Self.GetOwner()->GetActorRotation(), Direction);
@@ -226,10 +235,15 @@ void FSkyPilot::ChooseState(const USkyFlightMovementComponent& Movement, const U
         }
         return;
     }
-    if (Self.SeesTarget() && Distance < TooClose)
+    if (Self.SeesTarget() && Distance < FMath::Max(TooClose, Foe->KeepAway))
     {
         // About to collide or overshoot: fly past and come round again.
         BreakDirection = Self.GetNose().RotateAngleAxis(FMath::RandBool() ? 25.0 : -25.0, FVector::UpVector) + FVector(0.0, 0.0, FMath::FRandRange(-0.2f, 0.3f));
+        if (Foe->KeepAway > 0.0)
+        {
+            // Too large to fly past on the same level.
+            BreakDirection.Z = ToFoe.Z > 0.0 ? -0.9 : 0.9;
+        }
         Enter(EState::Pass);
         return;
     }

@@ -196,6 +196,8 @@ private:
     void UpdateTarget(float DeltaTime);
     /** How far (deg) an enemy is from the nose; more when its place is unknown. */
     double GetTargetCost(const USkyCombatantComponent& Enemy) const;
+    /** The same among the parts of a boss: from one in view to the next further out from the nose, and back to the first. */
+    void SwitchPart(const TArrayView<USkyCombatantComponent*>& Enemies);
 
     /** Wets the monitors deep inside cloud and dries them outside. */
     void UpdateWater(float DeltaTime);

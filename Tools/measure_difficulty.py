@@ -4,6 +4,7 @@ The computer is no human: use the numbers to compare settings, and play to judge
 Without picture and with fixed time steps the game runs many times faster than real time. Results are in the log as "LEVEL":
   set SKY_SORTIES=20
   set SKY_TRY=4:GunSpread=1.0,PauseTime=2   (optional: changes the skill of the enemies of the fourth stage, for this run only; separate stages with a space)
+  set SKY_FROM=6   (optional: starts every sortie at this stage, with an undamaged aircraft)
   UnrealEditor-Cmd.exe <SkyCombat.uproject> -game -nullrhi -nosound -unattended -nosplash -benchmark -fps=60 -ExecCmds="py <this file>"
 """
 import os
@@ -11,6 +12,7 @@ import re
 import unreal
 
 SYSTEM = unreal.SystemLibrary
+FROM = int(os.environ.get('SKY_FROM', '1'))
 WANTED = int(os.environ.get('SKY_SORTIES', '20'))
 LONGEST = 1200.0  # s of game time, in case the two never meet
 
@@ -36,6 +38,18 @@ state = {'stage': None, 'before': None, 'rows': {}, 'ends': [], 'pilot': False}
 
 def live(cls):
     return [a for a in unreal.ObjectIterator(cls) if not a.get_name().startswith('Default__') and a.get_world() and SYSTEM.is_valid(a)]
+
+
+def restart(sortie):
+    sortie.restart()
+    for _ in range(FROM - 1):
+        sortie.skip_stage()
+
+
+def boss():
+    """What is left of the boss."""
+    found = live(unreal.SkyBoss)
+    return found[0].get_report().split(' seen')[0] if found else ''
 
 
 def average(values):
@@ -68,7 +82,7 @@ def tick(delta):
             unreal.unregister_slate_post_tick_callback(handle)
             SYSTEM.quit_game(pawn, None, unreal.QuitPreference.QUIT, False)
             return
-        sortie.restart()
+        restart(sortie)
         return
     report = dict(re.findall(r'(\w+)=(\S+)', sortie.get_report()))
     now = {'time': float(report['time']), 'breaks': pawn.get_breaks(), 'missiles': pawn.get_missiles_left(), 'bullets': pawn.get_bullets_left()}
@@ -94,13 +108,13 @@ def tick(delta):
             unreal.log_warning('LEVEL gave up after %.0f s: %s' % (LONGEST, sortie.get_report()))
         else:
             state['ends'].append(report)
-            unreal.log('LEVEL sortie %d: %s' % (len(state['ends']), sortie.get_report()))
+            unreal.log('LEVEL sortie %d: %s | %s' % (len(state['ends']), sortie.get_report(), boss()))
         state.update(stage=None, before=None)
         state['tries'] = state.get('tries', 0) + 1
         if state['tries'] >= WANTED:
             finish(pawn)
             return
-        sortie.restart()
+        restart(sortie)
 
 
 handle = unreal.register_slate_post_tick_callback(tick)

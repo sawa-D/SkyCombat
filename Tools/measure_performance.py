@@ -1,9 +1,9 @@
-"""Measures how long frames take in straight flight, inside cloud, and fighting one and two enemies. Changes nothing in the project.
+"""Measures how long frames take in straight flight, inside cloud, and fighting one and two enemies and the boss. Changes nothing in the project.
 
 Set SKY_FPS_CAP to 60 to see how evenly frames come, as when playing. Without it nothing holds the game back: that shows
 the true GPU time, but the frame times are of no use, because off screen the game runs ahead of the GPU and then waits in jerks.
 
-Run the game with it (one line; about six minutes; the speakers stay silent because the window is not in front):
+Run the game with it (one line; about eight minutes; the speakers stay silent because the window is not in front):
   UnrealEditor-Cmd.exe <SkyCombat.uproject> -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash
       -ExecCmds="py <this file>"
 Then: python Tools/summarize_performance.py
@@ -28,6 +28,7 @@ PHASES = [
     ('battle1', 1, 'battle', 6, 70),
     ('battle2', 2, 'battle', 6, 100),
     ('cloud2', 2, 'cloud', 6, 25),
+    ('boss', 0, 'boss', 25, 90),
 ]
 
 state = {'index': -1, 'began': 0.0, 'capturing': False, 'start': None, 'path': None, 'profiled': False}
@@ -61,9 +62,9 @@ def find_cloudy_path(sky, seconds):
 
 def begin(pawn, phase):
     name, enemies, flight, settle, measure = phase
-    console(pawn, 'sky.Autopilot %d' % (flight == 'battle'))
+    console(pawn, 'sky.Autopilot %d' % (flight in ('battle', 'boss')))
     # The sortie would bring in enemies of its own, and stop the game at its end.
-    for actor in live(unreal.SkySortie) + live(unreal.SkyEnemyPawn):
+    for actor in live(unreal.SkySortie) + live(unreal.SkyEnemyPawn) + live(unreal.SkyBoss):
         actor.destroy_actor()
     sky = live(unreal.SkyCloudscape)[0]
     if flight == 'cloud':
@@ -113,7 +114,9 @@ def tick(delta):
     # Those shot down are replaced at once, or most of the time nobody would be about.
     for _ in range(enemies - len([foe for foe in live(unreal.SkyEnemyPawn) if not foe.get_editor_property('hidden')])):
         console(pawn, 'summon /Script/SkyCombat.SkyEnemyPawn')
-    if flight != 'battle':
+    if flight == 'boss' and not live(unreal.SkyBoss):
+        console(pawn, 'summon /Script/SkyCombat.SkyBoss')
+    if flight not in ('battle', 'boss'):
         pawn.get_movement_component().set_editor_property('forward_speed', SPEED)
     if state['capturing']:
         foes = live(unreal.SkyEnemyPawn)

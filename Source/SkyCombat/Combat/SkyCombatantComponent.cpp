@@ -48,7 +48,8 @@ void USkyCombatantComponent::Restore()
     bSeesTarget = false;
     bTrigger = false;
     bInvulnerable = false;
-    BulletCooldownLeft = 0.f;
+    bAboutToFire = false;
+    BulletCooldownLeft = MissileCooldownLeft = 0.f;
 }
 
 void USkyCombatantComponent::SetTarget(USkyCombatantComponent* NewTarget)
@@ -63,7 +64,7 @@ void USkyCombatantComponent::SetTarget(USkyCombatantComponent* NewTarget)
 
 FVector USkyCombatantComponent::GetLocation() const
 {
-    return GetOwner()->GetActorLocation();
+    return GetOwner()->GetActorTransform().TransformPosition(Place);
 }
 
 FVector USkyCombatantComponent::GetVelocity() const
@@ -113,6 +114,7 @@ void USkyCombatantComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 
     CloudDensity = Battlefield->GetCloudDensity(GetLocation());
     BulletCooldownLeft = FMath::Max(0.f, BulletCooldownLeft - DeltaTime);
+    MissileCooldownLeft = FMath::Max(0.f, MissileCooldownLeft - DeltaTime);
     if (Missiles > 0)
     {
         for (float& Rail : RailReload)
@@ -131,7 +133,8 @@ void USkyCombatantComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     else if (SightTimer <= 0.f)
     {
         SightTimer = SightInterval;
-        bSeesTarget = !IsHidden() && !Other->IsHidden() && Battlefield->IsClearBetween(GetLocation(), Other->GetLocation());
+        bSeesTarget = !IsHidden() && !Other->IsHidden() && Battlefield->IsClearBetween(GetLocation(), Other->GetLocation())
+            && !Battlefield->IsHullBetween(GetLocation(), Other->GetLocation());
     }
 
     bool bInCone = false;
@@ -200,7 +203,11 @@ void USkyCombatantComponent::TakeBullet(const FVector& From)
 
 void USkyCombatantComponent::TakeMissile(const FVector& From)
 {
-    Damage(MissileDamage, From);
+    if (MissileCooldownLeft <= 0.f)
+    {
+        MissileCooldownLeft = MissileHitCooldown;
+        Damage(MissileDamage, From);
+    }
 }
 
 void USkyCombatantComponent::Crash()
