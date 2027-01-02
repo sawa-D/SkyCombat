@@ -50,6 +50,8 @@ private:
 
     /** Darkens everything; then the pause menu, or the results with theirs. */
     void DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sortie, float Scale);
+    /** What every button does, for the gamepad and for keyboard and mouse. */
+    void DrawControls(float Scale);
     void DrawResult(const ASkySortie& Sortie, float Scale);
     /** Name on the left; on the right the percentage between two arrows. */
     void DrawVolumeItem(const FString& Name, const FBox2D& Box, float Scale, const FLinearColor& Color);

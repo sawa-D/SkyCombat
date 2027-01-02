@@ -62,9 +62,11 @@ TArray<FString> ASkyPlayerController::GetMenuItems() const
     switch (Menu)
     {
     case ESkyMenu::Pause:
-        return { TEXT("続ける"), TEXT("最初からやり直す"), TEXT("BGM 音量"), TEXT("ボス戦から始める（開発用）"), TEXT("ゲームを終了") };
+        return { TEXT("続ける"), TEXT("最初からやり直す"), TEXT("操作方法"), TEXT("BGM 音量"), TEXT("ボス戦から始める（開発用）"), TEXT("ゲームを終了") };
     case ESkyMenu::Result:
         return { TEXT("もう一度"), TEXT("終了") };
+    case ESkyMenu::Controls:
+        return { TEXT("戻る") };
     default:
         return {};
     }
@@ -102,9 +104,25 @@ void ASkyPlayerController::CloseMenu()
     FlushPressedKeys();
 }
 
+void ASkyPlayerController::ShowControls(bool bShow)
+{
+    Menu = bShow ? ESkyMenu::Controls : ESkyMenu::Pause;
+    Selected = bShow ? 0 : ControlsItem;
+    bHearMusic = false;
+    if (ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>())
+    {
+        Mode->SetMusicPaused(true);
+    }
+}
+
 void ASkyPlayerController::Choose()
 {
     const int32 Chosen = Selected;
+    if (Menu == ESkyMenu::Controls || (Menu == ESkyMenu::Pause && Chosen == ControlsItem))
+    {
+        ShowControls(Menu == ESkyMenu::Pause);
+        return;
+    }
     const bool bRestart = Menu == ESkyMenu::Pause ? Chosen == 1 : Chosen == 0;
     const bool bQuit = Chosen == GetMenuItems().Num() - 1;
     if (bQuit)
@@ -151,6 +169,10 @@ bool ASkyPlayerController::PressMenuKey(FKey Key)
         if (Menu == ESkyMenu::Pause)
         {
             CloseMenu();
+        }
+        else if (Menu == ESkyMenu::Controls)
+        {
+            ShowControls(false);
         }
         return true;
     }

@@ -319,7 +319,7 @@ def run():
     check('down selects the next', controller().get_selected() == 1)
     press('Up')
     press('Up')
-    check('up goes round to the last', controller().get_selected() == 4)
+    check('up goes round to the last', controller().get_selected() == 5)
 
     # The volume of the music, put back afterwards because the game keeps it.
     press('Up')
@@ -347,6 +347,20 @@ def run():
     for _ in range((200 - kept) // 10):
         press('Left')
     check('volume as before', volume() == kept, '%d %d' % (kept, volume()))
+
+    press('Up')
+    press('Enter')
+    check('the controls are shown', controller().get_menu() == unreal.SkyMenu.CONTROLS)
+    yield from wait(0.5)
+    check('the music stops behind them', music() in ('PAUSED', None), str(music()))
+    shot('3_controls')
+    yield from wait(1.0)
+    press('Enter')
+    check('back to the pause menu', controller().get_menu() == unreal.SkyMenu.PAUSE and controller().get_selected() == 2)
+    press('Enter')
+    press('P')
+    check('the pause key goes back as well', controller().get_menu() == unreal.SkyMenu.PAUSE and sortie()['paused'] == '1')
+    press('Down')
     press('Down')
     yield from wait(0.5)
     check('music stops again on another item', music() in ('PAUSED', None), str(music()))

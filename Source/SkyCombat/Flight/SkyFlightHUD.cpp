@@ -158,7 +158,8 @@ void ASkyFlightHUD::DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sor
 {
     TArray<FCanvasUVTri> Screen;
     AddQuad(Screen, FVector2D(0.0, 0.0), FVector2D(Canvas->ClipX, 0.0), FVector2D(Canvas->ClipX, Canvas->ClipY), FVector2D(0.0, Canvas->ClipY));
-    DrawShape(Screen, FLinearColor(0.f, 0.008f, 0.015f, 0.62f));
+    // Darker behind the list of controls, which is a lot to read.
+    DrawShape(Screen, FLinearColor(0.f, 0.008f, 0.015f, Player.GetMenu() == ESkyMenu::Controls ? 0.86f : 0.62f));
 
     const float CenterX = Canvas->ClipX * 0.5f;
     float Top = Canvas->ClipY * 0.44f;
@@ -166,6 +167,11 @@ void ASkyFlightHUD::DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sor
     {
         DrawResult(*Sortie, Scale);
         Top = Canvas->ClipY * 0.76f;
+    }
+    else if (Player.GetMenu() == ESkyMenu::Controls)
+    {
+        DrawControls(Scale);
+        Top = Canvas->ClipY * 0.5f + 420.f * Scale;
     }
     else
     {
@@ -211,6 +217,55 @@ void ASkyFlightHUD::DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sor
         {
             DrawCentered(Items[Index], 26.f, CenterX, Box.Min.Y + 8.f * Scale, Scale, Color);
         }
+    }
+}
+
+void ASkyFlightHUD::DrawControls(float Scale)
+{
+    struct FRow
+    {
+        const TCHAR* Action;
+        const TCHAR* Gamepad;
+        const TCHAR* Keyboard;
+    };
+    // To be kept in step with ASkyFlightPawn::EnsureInputCreated and docs/how-to-play.md.
+    // Buttons are named by where they are, because their letters differ between gamepads.
+    static const FRow Rows[] = {
+        { TEXT("機首を上げる／下げる"), TEXT("左スティック 上／下"), TEXT("W／S") },
+        { TEXT("左右に旋回"), TEXT("左スティック 左／右"), TEXT("A／D") },
+        { TEXT("機首だけ左右に振る"), TEXT("L／R"), TEXT("－") },
+        { TEXT("機体を傾ける"), TEXT("－"), TEXT("Q／E") },
+        { TEXT("加速"), TEXT("ZR"), TEXT("左 Shift") },
+        { TEXT("ブレーキ"), TEXT("ZL"), TEXT("X") },
+        { TEXT("機銃"), TEXT("下のボタン"), TEXT("左クリック／スペース") },
+        { TEXT("ミサイル"), TEXT("右のボタン"), TEXT("右クリック") },
+        { TEXT("爆弾"), TEXT("右スティック押し込み"), TEXT("G") },
+        { TEXT("敵を目で追う（押している間）"), TEXT("上のボタン"), TEXT("F") },
+        { TEXT("狙う敵を切り替える"), TEXT("左のボタン"), TEXT("R") },
+        { TEXT("見回す"), TEXT("－"), TEXT("マウス移動") },
+        { TEXT("視点を正面に戻す"), TEXT("－"), TEXT("C／中クリック") },
+        { TEXT("ポーズ"), TEXT("＋"), TEXT("P／Esc") },
+    };
+    const float CenterX = Canvas->ClipX * 0.5f;
+    const float Columns[] = { CenterX - 560.f * Scale, CenterX - 110.f * Scale, CenterX + 270.f * Scale };
+    float Top = Canvas->ClipY * 0.5f - 450.f * Scale;
+    DrawCentered(TEXT("操作方法"), 46.f, CenterX, Top, Scale, HudGreen);
+
+    Top += 96.f * Scale;
+    DrawTextAt(TEXT("コントローラー"), TEXT("Bold"), 24.f, Columns[1], Top, false, Scale, HudGreen);
+    DrawTextAt(TEXT("キーボード＆マウス"), TEXT("Bold"), 24.f, Columns[2], Top, false, Scale, HudGreen);
+    Top += 42.f * Scale;
+    for (const FRow& Row : Rows)
+    {
+        TArray<FCanvasUVTri> Line;
+        const float Right = CenterX + 560.f * Scale, Bottom = Top + FMath::Max(1.f, Scale);
+        AddQuad(Line, FVector2D(Columns[0], Top), FVector2D(Right, Top), FVector2D(Right, Bottom), FVector2D(Columns[0], Bottom));
+        DrawShape(Line, HudGreen.CopyWithNewOpacity(0.2f));
+        const float TextTop = Top + 9.f * Scale;
+        DrawTextAt(Row.Action, TEXT("Regular"), 24.f, Columns[0], TextTop, false, Scale, FLinearColor(0.8f, 0.85f, 0.85f));
+        DrawTextAt(Row.Gamepad, TEXT("Regular"), 24.f, Columns[1], TextTop, false, Scale, FLinearColor::White);
+        DrawTextAt(Row.Keyboard, TEXT("Regular"), 24.f, Columns[2], TextTop, false, Scale, FLinearColor::White);
+        Top += 48.f * Scale;
     }
 }
 

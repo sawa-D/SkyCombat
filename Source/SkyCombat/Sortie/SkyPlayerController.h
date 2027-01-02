@@ -14,6 +14,8 @@ enum class ESkyMenu : uint8
     None,
     Pause,
     Result,
+    /** What every button does; opened from the pause menu. */
+    Controls,
 };
 
 UCLASS()
@@ -30,12 +32,15 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Menu")
     ESkyMenu GetMenu() const { return Menu; }
 
+    /** Place of "controls" in the pause menu. */
+    static constexpr int32 ControlsItem = 2;
+
     /** Place of the music volume in the pause menu. It is changed with left and right instead of being chosen. */
-    static constexpr int32 VolumeItem = 2;
+    static constexpr int32 VolumeItem = 3;
     bool IsVolumeItem(int32 Index) const { return Menu == ESkyMenu::Pause && Index == VolumeItem; }
 
     /** DEV ONLY, to be removed: place of "start at the boss" in the pause menu. */
-    static constexpr int32 BossItem = 3;
+    static constexpr int32 BossItem = 4;
 
     /** What can be chosen, from top to bottom. */
     TArray<FString> GetMenuItems() const;
@@ -51,6 +56,8 @@ public:
 private:
     void OpenMenu(ESkyMenu NewMenu);
     void CloseMenu();
+    /** From the pause menu to the list of controls, or back. */
+    void ShowControls(bool bShow);
     void Choose();
     /** One step down (-1) or up (1). */
     void ChangeVolume(int32 Direction);
