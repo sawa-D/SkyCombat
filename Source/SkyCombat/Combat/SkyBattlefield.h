@@ -75,6 +75,20 @@ struct FSkyMissile
     FVector TrailEnd = FVector::ZeroVector;
 };
 
+/** Flies in a curve that is known from the start, so that the sight can show where it will go off. */
+struct FSkyBomb
+{
+    FVector Start;
+    FVector Direction;
+    /** At the start (cm/s). */
+    double Speed;
+    bool bFriendly = false;
+    float Age = 0.f;
+    FVector Location;
+    FVector TrailEnd;
+    FVector GetLocationAt(float Time) const;
+};
+
 UCLASS()
 class SKYCOMBAT_API ASkyBattlefield : public AActor
 {
@@ -120,6 +134,11 @@ public:
     void FireBullet(USkyCombatantComponent* Shooter, const FVector& Location, const FVector& Velocity);
     void FireMissile(USkyCombatantComponent* Shooter, USkyCombatantComponent* Target, const FVector& Location, const FVector& Direction, double Speed);
 
+    void FireBomb(USkyCombatantComponent* Shooter, const FVector& Location, const FVector& Direction, double Speed);
+    /** Where a bomb fired like this would go off by itself, or on the boss's hull before that, and after how many seconds. */
+    FVector PredictBomb(const FVector& Location, const FVector& Direction, double Speed, float& OutTime) const;
+    int32 GetBombCount() const { return Bombs.Num(); }
+
     /** The nearest missile still following this aircraft, or null. */
     const FSkyMissile* FindThreat(const USkyCombatantComponent* Combatant) const;
     const TArray<FSkyMissile>& GetMissiles() const { return Missiles; }
@@ -135,6 +154,8 @@ public:
 
     FVector LastExplosion = FVector::ZeroVector;
     int32 Explosions = 0;
+    /** Of the last one; 1 is an ordinary one. */
+    float ExplosionLoudness = 1.f;
 
     virtual void Tick(float DeltaTime) override;
 
@@ -146,6 +167,9 @@ private:
 
     void UpdateBullets(float DeltaTime);
     void UpdateMissiles(float DeltaTime);
+    void UpdateBombs(float DeltaTime);
+    /** The bomb goes off: damage, fire, and a hole in the clouds. */
+    void Blast(const FVector& Location, bool bFriendly);
 
     UPROPERTY()
     TObjectPtr<UInstancedStaticMeshComponent> SmokeMesh;
@@ -163,5 +187,6 @@ private:
     FSkyParticlePool Glow;
     TArray<FSkyBullet> Bullets;
     TArray<FSkyMissile> Missiles;
+    TArray<FSkyBomb> Bombs;
     TArray<TWeakObjectPtr<USkyCombatantComponent>> Combatants;
 };

@@ -8,14 +8,22 @@ FOLDER = '/Game/Environment'
 LIB = unreal.MaterialEditingLibrary
 
 # Keep in step with FSkyCloudField::SampleDensity in Source/SkyCombat/Sky/SkyCloudField.cpp.
-# P is the world position in cm. Returns (may contain cloud, distance to the rough shape in metres).
+# P is the world position in cm. Returns (may contain cloud, distance to the rough shape in metres, distance inside a blown hole).
 SHAPE_CODE = '''
 const float3 M = P * 0.01;
 const float2 UV = M.xy / 40960.0 + 0.5;
 const float W = clamp(M.z / 8000.0, 0.005, 0.995);
 const float D = (1.0 - 2.0 * Texture3DSampleLevel(Shape, ShapeSampler, float3(UV, W), 0).r) * 640.0;
 const float Limit = 0.5 * (BulgeDepth + DetailDepth);
-return float4(D < Limit ? 1.0 : 0.0, D, 0.0, 0.0);
+// Holes blown by bombs: centre and radius in metres. Only looked at where there is cloud to blow away.
+float Inside = -100000.0;
+[branch]
+if (HoleCount > 0.5 && D < Limit)
+{
+    const float4 Holes[4] = { Hole0, Hole1, Hole2, Hole3 };
+    for (int Index = 0; Index < int(HoleCount + 0.5); ++Index) { Inside = max(Inside, Holes[Index].w - distance(M, Holes[Index].xyz)); }
+}
+return float4(D < Limit && Inside < 0.25 * DetailDepth ? 1.0 : 0.0, D, Inside, 0.0);
 '''
 
 DENSITY_CODE = '''
@@ -24,6 +32,8 @@ float D = Field.y;
 const float Bulge = Texture3DSampleLevel(Noise, NoiseSampler, M / 2600.0, 0).r;
 const float Detail = Texture3DSampleLevel(Noise, NoiseSampler, M / 830.0, 0).g;
 D += (0.5 - Bulge) * BulgeDepth + (0.5 - Detail) * DetailDepth;
+// The edge of a hole is ragged like the cloud itself.
+D = max(D, Field.z + (0.5 - Detail) * DetailDepth * 0.5);
 float Density = saturate(-D / EdgeSoftness);
 // Wisps on nearby cloud only; far away they would be smaller than a pixel.
 const float Near = saturate(1.0 - Distance / 400000.0);
@@ -100,7 +110,10 @@ def build_clouds():
 
     float4 = unreal.CustomMaterialOutputType.CMOT_FLOAT4
     float1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
-    field = custom(m, SHAPE_CODE, float4, {'P': (position, ''), 'Shape': (shape, ''), 'BulgeDepth': (bulge, ''), 'DetailDepth': (detail, '')}, -900, 300)
+    # Set by ASkyCloudscape::ApplyHoles; as many as FSkyCloudField::MaxHoles.
+    holes = {f'Hole{index}': (node(m, unreal.MaterialExpressionVectorParameter, -1700, index * 200, parameter_name=f'Hole{index}', default_value=unreal.LinearColor(0, 0, 0, -100000)), 'RGBA') for index in range(4)}
+    holes['HoleCount'] = (scalar(m, 'HoleCount', 0.0, -1700, 1700), '')
+    field = custom(m, SHAPE_CODE, float4, {'P': (position, ''), 'Shape': (shape, ''), 'BulgeDepth': (bulge, ''), 'DetailDepth': (detail, ''), **holes}, -900, 300)
     advanced = node(m, unreal.MaterialExpressionVolumetricAdvancedMaterialOutput, 0, 500,
                     const_phase_g=0.72, const_phase_g2=-0.15, const_phase_blend=0.45,
                     multi_scattering_approximation_octave_count=1,

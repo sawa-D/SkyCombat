@@ -2,6 +2,7 @@
 
 #include "GameFramework/Actor.h"
 #include "SkyBattlefield.h"
+#include "SkyBombSettings.h"
 
 namespace
 {
@@ -43,6 +44,9 @@ void USkyCombatantComponent::Restore()
     Health = MaxHealth;
     Bullets = MaxBullets;
     Missiles = MaxMissiles;
+    // Only the player's aircraft carries any.
+    Bombs = bPlayerSide ? GetDefault<USkyBombSettings>()->Count : 0;
+    BombReload = 0.f;
     RailReload[0] = RailReload[1] = 0.f;
     Lock = 0.f;
     bSeesTarget = false;
@@ -146,6 +150,7 @@ void USkyCombatantComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     // A lock is lost faster than it builds, but not from a single wisp of cloud.
     Lock = FMath::Clamp(Lock + (bInCone ? DeltaTime / FMath::Max(LockTime, 0.05f) : -DeltaTime * 3.f), 0.f, 1.f);
 
+    BombReload = FMath::Max(BombReload - DeltaTime, 0.f);
     UpdateGun(DeltaTime);
 }
 
@@ -190,6 +195,29 @@ bool USkyCombatantComponent::FireMissile()
     const FVector Side = GetOwner()->GetActorRightVector() * (Rail == 0 ? -350.0 : 350.0) - GetOwner()->GetActorUpVector() * 250.0;
     Battlefield->FireMissile(this, Lock >= 1.f ? Target.Get() : nullptr, GetLocation() + Side, GetNose(), GetVelocity().Size());
     return true;
+}
+
+FVector USkyCombatantComponent::GetBombMuzzle() const
+{
+    return GetLocation() - GetOwner()->GetActorUpVector() * 400.0;
+}
+
+bool USkyCombatantComponent::FireBomb()
+{
+    if (!Battlefield || !IsBombReady())
+    {
+        return false;
+    }
+    --Bombs;
+    ++BombsFired;
+    BombReload = GetDefault<USkyBombSettings>()->Reload;
+    Battlefield->FireBomb(this, GetBombMuzzle(), GetNose(), GetVelocity().Size());
+    return true;
+}
+
+void USkyCombatantComponent::TakeBlast(const FVector& From, float InMissiles)
+{
+    Damage(MissileDamage * InMissiles, From);
 }
 
 void USkyCombatantComponent::TakeBullet(const FVector& From)

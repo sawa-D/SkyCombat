@@ -39,6 +39,15 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Clouds")
     void Rebuild();
 
+    /** Blows the cloud away around a world position. It opens within a second and closes again slowly. Radius in metres. */
+    UFUNCTION(BlueprintCallable, Category = "Clouds")
+    void BlowHole(const FVector& WorldLocation, float Radius);
+
+    /** All holes are gone at once. */
+    UFUNCTION(BlueprintCallable, Category = "Clouds")
+    void CloseHoles();
+
+    virtual void Tick(float DeltaTime) override;
     virtual void PostRegisterAllComponents() override;
 #if WITH_EDITOR
     virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -58,4 +67,16 @@ private:
     TObjectPtr<UMaterialInstanceDynamic> CloudInstance;
 
     FSkyCloudField Field;
+
+    struct FHole
+    {
+        /** Metres. */
+        FVector3f Center;
+        float Radius;
+        float Age;
+    };
+    TArray<FHole> Holes;
+
+    /** Hands the holes to the game rules and to the material. */
+    void ApplyHoles();
 };

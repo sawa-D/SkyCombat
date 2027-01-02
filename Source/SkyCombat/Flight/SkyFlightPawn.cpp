@@ -441,6 +441,7 @@ void ASkyFlightPawn::UpdateCombat(float DeltaTime)
     UpdateTarget(DeltaTime);
 
     const bool bMissile = GetInputValue(MissileAction) > 0.5f;
+    const bool bBomb = GetInputValue(BombAction) > 0.5f;
     if (CVarAutopilot.GetValueOnGameThread() && Battlefield)
     {
         Autopilot.Fly(DeltaTime, *FlightMovement, *Combatant, *Battlefield);
@@ -452,8 +453,13 @@ void ASkyFlightPawn::UpdateCombat(float DeltaTime)
         {
             Combatant->FireMissile();
         }
+        if (bBomb && !bBombHeld)
+        {
+            Combatant->FireBomb();
+        }
     }
     bMissileHeld = bMissile;
+    bBombHeld = bBomb;
 }
 
 double ASkyFlightPawn::GetTanHalfFov(const APlayerController* Player)
@@ -475,8 +481,8 @@ FString ASkyFlightPawn::GetCombatReport() const
     if (!EnemyPawn)
     {
         return (Enemy && Enemy->IsPart() ? FString::Printf(TEXT("target=%s seen=%d lock=%.1f | "), *Enemy->GetName(), Combatant->SeesTarget(), Combatant->GetLock()) : FString())
-            + FString::Printf(TEXT("no enemy | hp=%.0f%% ice=%.2f wet=%.2f v=%.0f bullets=%d missiles=%d | %s"), Combatant->GetHealthFraction() * 100.f, GetIce(), Wetness,
-            Combatant->GetVelocity().Size() / 100.0, Combatant->GetBullets(), Combatant->GetMissiles(), *CockpitDamage.GetReport());
+            + FString::Printf(TEXT("no enemy | hp=%.0f%% ice=%.2f wet=%.2f v=%.0f bullets=%d missiles=%d bombs=%d | %s"), Combatant->GetHealthFraction() * 100.f, GetIce(), Wetness,
+            Combatant->GetVelocity().Size() / 100.0, Combatant->GetBullets(), Combatant->GetMissiles(), Combatant->GetBombs(), *CockpitDamage.GetReport());
     }
     auto Side = [](const USkyCombatantComponent& One, const FSkyPilot& Pilot, float Ice)
     {
@@ -487,8 +493,13 @@ FString ASkyFlightPawn::GetCombatReport() const
     };
     const USkyFlightMovementComponent* EnemyMovement = Cast<USkyFlightMovementComponent>(EnemyPawn->GetMovementComponent());
     const FSkyJetCue Cue = Hear(*Enemy);
-    return FString::Printf(TEXT("target=%s | ME %s | FOE %s | %s | hear=%.2f right=%.2f ahead=%.2f pitch=%.2f"), *EnemyPawn->GetName(), *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport(),
-        Cue.Level, Cue.Right, Cue.Ahead, Cue.Pitch);
+    return FString::Printf(TEXT("target=%s | ME %s | FOE %s | %s | hear=%.2f right=%.2f ahead=%.2f pitch=%.2f | bombs=%d"), *EnemyPawn->GetName(), *Side(*Combatant, Autopilot, GetIce()), *Side(*Enemy, EnemyPawn->GetPilot(), EnemyMovement->Icing), *CockpitDamage.GetReport(),
+        Cue.Level, Cue.Right, Cue.Ahead, Cue.Pitch, Combatant->GetBombs());
+}
+
+bool ASkyFlightPawn::DropBomb()
+{
+    return Combatant->FireBomb();
 }
 
 int32 ASkyFlightPawn::GetMissilesLeft() const
@@ -588,6 +599,11 @@ void ASkyFlightPawn::UpdateAudio()
         MissilesSeen = Combatant->MissilesFired;
         Audio->PlayLaunch();
     }
+    if (Combatant->BombsFired != BombsSeen)
+    {
+        BombsSeen = Combatant->BombsFired;
+        Audio->PlayLaunch();
+    }
     if (Battlefield)
     {
         Audio->Warning = !CockpitDamage.IsWorking(ESkyInstrument::Warning) ? 0 : Battlefield->FindThreat(Combatant) ? 2 : IsBeingLocked() ? 1 : 0;
@@ -595,7 +611,7 @@ void ASkyFlightPawn::UpdateAudio()
         {
             ExplosionsSeen = Battlefield->Explosions;
             const double Distance = FVector::Dist(Battlefield->LastExplosion, GetActorLocation());
-            Audio->PlayBoom(FMath::Clamp(1.2f - Distance / 250000.0, 0.1, 1.0));
+            Audio->PlayBoom(FMath::Clamp(1.2f - Distance / 250000.0, 0.1, 1.0) * Battlefield->ExplosionLoudness);
         }
     }
 }
@@ -792,7 +808,6 @@ void ASkyFlightPawn::EnsureInputCreated()
     Map(MouseLookPitchAction, EKeys::MouseY);
 
     RecenterAction = MakeAction(TEXT("Recenter"));
-    Map(RecenterAction, EKeys::Gamepad_RightThumbstick);
     Map(RecenterAction, EKeys::MiddleMouseButton);
     Map(RecenterAction, EKeys::C);
 
@@ -803,6 +818,9 @@ void ASkyFlightPawn::EnsureInputCreated()
     MissileAction = MakeAction(TEXT("Missile"));
     Map(MissileAction, EKeys::Gamepad_FaceButton_Right);
     Map(MissileAction, EKeys::RightMouseButton);
+    BombAction = MakeAction(TEXT("Bomb"));
+    Map(BombAction, EKeys::Gamepad_RightThumbstick);
+    Map(BombAction, EKeys::G);
     TrackAction = MakeAction(TEXT("Track"));
     Map(TrackAction, EKeys::Gamepad_FaceButton_Top);
     Map(TrackAction, EKeys::F);
@@ -819,7 +837,7 @@ void ASkyFlightPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
     UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
     for (const UInputAction* Action : { PitchAction.Get(), RollAction.Get(), YawAction.Get(), TurnAction.Get(), ThrottleAction.Get(), BrakeAction.Get(),
         MouseLookYawAction.Get(), MouseLookPitchAction.Get(), RecenterAction.Get(),
-        FireAction.Get(), MissileAction.Get(), TrackAction.Get(), SwitchAction.Get() })
+        FireAction.Get(), MissileAction.Get(), BombAction.Get(), TrackAction.Get(), SwitchAction.Get() })
     {
         Input->BindActionValue(Action);
     }

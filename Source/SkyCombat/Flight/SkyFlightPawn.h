@@ -79,6 +79,10 @@ public:
     int32 GetBreaks() const { return CockpitDamage.GetBreaks(); }
     UFUNCTION(BlueprintCallable, Category = "Combat")
     int32 GetMissilesLeft() const;
+
+    /** For test scripts. */
+    UFUNCTION(BlueprintCallable, Category = "Combat")
+    bool DropBomb();
     UFUNCTION(BlueprintCallable, Category = "Combat")
     int32 GetBulletsLeft() const;
     /** Deep enough to be hidden. */
@@ -246,6 +250,9 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UInputAction> MissileAction;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UInputAction> BombAction;
+
     /** Held: the view follows the enemy. */
     UPROPERTY(Transient)
     TObjectPtr<UInputAction> TrackAction;
@@ -285,6 +292,7 @@ private:
     bool bStopped = false;
     bool bCrashed = false;
     bool bMissileHeld = false;
+    bool bBombHeld = false;
     bool bSwitchHeld = false;
     /** Seconds during which the chosen target is kept whatever happens. */
     float KeepTargetTime = 0.f;
@@ -295,6 +303,7 @@ private:
     bool bTracking = false;
     int32 HitsSeen = 0;
     int32 MissilesSeen = 0;
+    int32 BombsSeen = 0;
     int32 ExplosionsSeen = 0;
 
     /** Flies the player's aircraft when the console variable sky.Autopilot is on, for testing. */

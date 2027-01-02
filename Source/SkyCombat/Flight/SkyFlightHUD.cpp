@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "RenderUtils.h"
 #include "../Combat/SkyBattlefield.h"
+#include "../Combat/SkyBombSettings.h"
 #include "../Combat/SkyBoss.h"
 #include "../Combat/SkyCombatantComponent.h"
 #include "../Sky/SkyCloudscape.h"
@@ -359,6 +360,7 @@ void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Rada
     }
 
     DrawTarget(Pawn, Scale);
+    DrawBombSight(Pawn, Scale);
 
     // Radar: enemies unless cloud hides them, the one aimed at larger, and missiles on their way here.
     const bool bRadar = Pawn.GetCockpitDamage().Shows(ESkyInstrument::Radar);
@@ -393,6 +395,8 @@ void ASkyFlightHUD::DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Rada
         AddQuad(Rail, Min, FVector2D(Max.X, Min.Y), Max, FVector2D(Min.X, Max.Y));
         DrawShape(Rail, Index < Self->GetReadyMissiles() ? HudGreen : FLinearColor(0.f, 0.f, 0.f, 0.35f));
     }
+    DrawTextAt(TEXT("BMB"), TEXT("Regular"), 19.f, Left, Radar.Y + 34.f * Scale, false, Scale, HudGreen);
+    DrawTextAt(FString::FromInt(Self->GetBombs()), TEXT("Bold"), 24.f, Left + 48.f * Scale, Radar.Y + 31.f * Scale, false, Scale, Self->IsBombReady() ? HudGreen : HudOrange);
 
     DrawMessages(Pawn, Scale);
 }
@@ -521,6 +525,40 @@ void ASkyFlightHUD::DrawTarget(const ASkyFlightPawn& Pawn, float Scale)
             DrawHudRing(Spot, 2.f * Scale, 3.f * Scale);
         }
     }
+}
+
+void ASkyFlightHUD::DrawBombSight(const ASkyFlightPawn& Pawn, float Scale)
+{
+    const USkyCombatantComponent* Self = Pawn.GetCombatant();
+    if (!Self->IsBombReady() || !Pawn.GetCockpitDamage().Shows(ESkyInstrument::Sight))
+    {
+        return;
+    }
+    const USkyBombSettings& Settings = *GetDefault<USkyBombSettings>();
+    float Time = 0.f;
+    const FVector Place = Pawn.GetBattlefield()->PredictBomb(Self->GetBombMuzzle(), Self->GetNose(), Self->GetVelocity().Size(), Time);
+
+    FVector ViewLocation;
+    FRotator ViewRotation;
+    PlayerOwner->GetPlayerViewPoint(ViewLocation, ViewRotation);
+    const FVector View = ViewRotation.UnrotateVector(Place - ViewLocation);
+    if (View.X < 1000.0 || Pawn.IsBehindDarkMonitor(Place))
+    {
+        return;
+    }
+    const double Radius = Settings.DamageDiameter * 50.0;
+    bool bCaught = false;
+    for (const USkyCombatantComponent* Enemy : Pawn.GetBattlefield()->GetFoes(*Self))
+    {
+        // Only what can be seen: the ring must not give away an enemy in the clouds.
+        bCaught |= !Enemy->IsDown() && Pawn.Sees(*Enemy) && FVector::DistSquared(Enemy->GetLocation() + Enemy->GetVelocity() * Time, Place) < FMath::Square(Radius);
+    }
+    const double Focal = Canvas->ClipX * 0.5 / ASkyFlightPawn::GetTanHalfFov(PlayerOwner);
+    const FVector2D Point = FVector2D(Canvas->ClipX, Canvas->ClipY) * 0.5 + FVector2D(View.Y, -View.Z) / View.X * Focal;
+    LineColor = bCaught ? HudOrange : HudGreen * 0.45f;
+    DrawHudRing(Point, Radius / View.X * Focal, (bCaught ? 3.f : 1.5f) * Scale);
+    DrawHudRing(Point, 2.f * Scale, 3.f * Scale);
+    LineColor = HudGreen;
 }
 
 void ASkyFlightHUD::DrawBlip(const APawn& Pawn, const FVector& Location, const FVector2D& Center, float Size, float Scale)

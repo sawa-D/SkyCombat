@@ -3,7 +3,7 @@
 Run the game with it (one line; a few minutes, mostly the fight at the end; results are in the log as "SORTIE"):
   UnrealEditor-Cmd.exe <SkyCombat.uproject> -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash
       -ExecCmds="py <this file>"
-With SKY_QUICK=1 it only checks the start, the pause menu and the music volume, in about half a minute; with SKY_QUICK=boss only the boss, in about two.
+With SKY_QUICK=1 it only checks the start, the pause menu and the music volume, in about half a minute; with SKY_QUICK=boss only the boss, in about two; with SKY_QUICK=bomb only the bomb, in about one.
 """
 import os
 import re
@@ -212,6 +212,76 @@ def run_boss(first):
     check_fresh('retry after being run over', first)
 
 
+def run_bomb(first):
+    """Goes off by itself and blows cloud away, brings down a fighter, breaks several parts of the boss, comes back with a new sortie."""
+    bombs = lambda: int(re.search(r'bombs=(\d+)', pawn().get_combat_report()).group(1))
+    sky = live(unreal.SkyCloudscape)[0]
+    full = bombs()
+    # Into the nearest cloud, from 1500 m away.
+    here, found = pawn().get_actor_location(), None
+    for ring in range(4, 40):
+        for turn in range(0, 360, 15):
+            place = here + unreal.MathLibrary.get_forward_vector(unreal.Rotator(0.0, 0.0, turn)) * (ring * 20000.0)
+            if sky.get_cloud_depth(place) > 90.0:
+                found = place
+                break
+        if found:
+            break
+    way = unreal.MathLibrary.normal(found - here)
+    pawn().set_actor_location_and_rotation(found - way * 155000.0 + unreal.Vector(0.0, 0.0, 15000.0), unreal.MathLibrary.conv_vector_to_rotator(way), False, True)
+    check('a bomb is fired', pawn().drop_bomb() and bombs() == full - 1)
+    check('not two at once', not pawn().drop_bomb())
+    yield from wait(1.0)
+    shot('bomb_1flying')
+    yield from wait(1.85)
+    for name in ('bomb_2flash', 'bomb_3wave', 'bomb_4after'):
+        yield from wait(0.25)
+        shot(name)
+    yield from wait(1.5)
+    check('it blows the cloud away', sky.get_cloud_density(found) == 0.0, str(sky.get_cloud_density(found)))
+    shot('bomb_5hole')
+
+    check('first enemy for the bomb', (yield from until(lambda: sortie()['flying'] == '1', 15)))
+    kills = sortie()['kills']
+    enemy = [one for one in live(unreal.SkyEnemyPawn) if not one.get_editor_property('hidden')][0]
+    behind = enemy.get_actor_location() - enemy.get_actor_forward_vector() * 3500.0
+    pawn().set_actor_location_and_rotation(behind, enemy.get_actor_rotation(), False, True)
+    pawn().get_movement_component().set_editor_property('forward_speed', 30000.0)
+    yield
+    pawn().drop_bomb()
+    check('a bomb that touches a fighter brings it down', (yield from until(lambda: sortie()['kills'] != kills, 2.5)))
+    yield from wait(0.2)
+    shot('bomb_6fighter')
+
+    while sortie()['stage'] != '5':
+        console('sky.SkipStage')
+        yield
+    yield from until(lambda: boss().get('risen') == '1', 40)
+    enemy = live(unreal.SkyBoss)[0]
+    # Ahead of it by as far as it flies meanwhile, and a little high because the bomb falls.
+    face(enemy.get_actor_location() + enemy.get_velocity() * 1.5 + unreal.Vector(0.0, 0.0, 5000.0), 600.0, 400.0)
+    yield
+    left = lambda: sum(int(boss()[name]) for name in ('engines', 'radar', 'launchers', 'turrets'))
+    before = left()
+    check('a bomb for the boss', pawn().drop_bomb())
+    yield from until(lambda: left() < before, 4)
+    yield from wait(0.1)
+    shot('bomb_7boss')
+    yield from wait(0.35)
+    shot('bomb_8boss')
+    yield from wait(0.7)
+    shot('bomb_9boss')
+    yield from wait(0.5)
+    check('a bomb breaks several parts', left() <= before - 2, str(boss()))
+    unreal.log('SORTIE boss after one bomb: %s' % boss())
+    press('P')
+    press('Down')
+    press('Enter')
+    yield
+    check_fresh('retry after bombs', first)
+    check('bombs are back', bombs() == full and sky.get_cloud_density(found) > 0.0)
+
+
 def run():
     global start
     first = pawn().get_combat_report()
@@ -219,6 +289,11 @@ def run():
     unreal.log('SORTIE first report: ' + first)
     check_fresh('start', first)
     yield from wait(1.0)
+    if os.environ.get('SKY_QUICK') == 'bomb':
+        yield from wait(8.0)
+        yield from run_bomb(first)
+        unreal.log('SORTIE finished the bomb, %d failed: %s' % (len(failures), failures))
+        return
     if os.environ.get('SKY_QUICK') == 'boss':
         yield from run_boss(first)
         unreal.log('SORTIE finished the boss, %d failed: %s' % (len(failures), failures))
@@ -399,6 +474,7 @@ def run():
     check_fresh('retry after starting at the boss', first)
 
     yield from run_boss(first)
+    yield from run_bomb(first)
 
     # For real: the computer flies, up to the results, whoever wins.
     console('sky.Autopilot 1')

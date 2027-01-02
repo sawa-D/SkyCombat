@@ -7,6 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "SkyBombSettings.h"
 #include "SkyBoss.h"
 #include "SkyCombatantComponent.h"
 #include "../Sky/SkyCloudscape.h"
@@ -277,8 +278,13 @@ void ASkyBattlefield::Clear()
 {
     Bullets.Reset();
     Missiles.Reset();
+    Bombs.Reset();
     Smoke.Clear();
     Glow.Clear();
+    if (Cloudscape)
+    {
+        Cloudscape->CloseHoles();
+    }
 }
 
 void ASkyBattlefield::AddSmoke(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, float Opacity, float Brightness)
@@ -303,6 +309,7 @@ void ASkyBattlefield::Explode(const FVector& Location, const FVector& Velocity, 
 {
     ++Explosions;
     LastExplosion = Location;
+    ExplosionLoudness = 1.f;
     AddGlow(Location, Velocity * 0.5, Size * 0.5f, Size * 1.6f, 0.35f, FVector3f(60.f, 34.f, 12.f));
     for (int32 Index = 0; Index < 12; ++Index)
     {
@@ -322,8 +329,156 @@ void ASkyBattlefield::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
     UpdateBullets(DeltaTime);
     UpdateMissiles(DeltaTime);
+    UpdateBombs(DeltaTime);
     Smoke.Update(DeltaTime, true);
     Glow.Update(DeltaTime, false);
+}
+
+FVector FSkyBomb::GetLocationAt(float Time) const
+{
+    const USkyBombSettings& Settings = *GetDefault<USkyBombSettings>();
+    const double Top = Settings.Speed * 100.0;
+    const double First = FMath::Min(Speed, Top);
+    const double Rise = FMath::Min<double>((Top - First) / MissileAcceleration, Time);
+    const double Way = First * Rise + 0.5 * MissileAcceleration * Rise * Rise + Top * (Time - Rise);
+    return Start + Direction * Way - FVector(0.0, 0.0, 50.0 * Settings.Gravity * Time * Time);
+}
+
+void ASkyBattlefield::FireBomb(USkyCombatantComponent* Shooter, const FVector& Location, const FVector& Direction, double Speed)
+{
+    FSkyBomb& Bomb = Bombs.AddDefaulted_GetRef();
+    Bomb.Start = Bomb.Location = Bomb.TrailEnd = Location;
+    Bomb.Direction = Direction;
+    Bomb.Speed = Speed + 4000.0;
+    Bomb.bFriendly = Shooter->bPlayerSide;
+}
+
+FVector ASkyBattlefield::PredictBomb(const FVector& Location, const FVector& Direction, double Speed, float& OutTime) const
+{
+    FSkyBomb Bomb;
+    Bomb.Start = Location;
+    Bomb.Direction = Direction;
+    Bomb.Speed = Speed + 4000.0;
+    const float Fuse = GetDefault<USkyBombSettings>()->Fuse;
+    if (Boss.IsValid())
+    {
+        constexpr int32 Steps = 8;
+        FVector From = Location, Point;
+        for (int32 Step = 1; Step <= Steps; ++Step)
+        {
+            // Where the hull is now, seen from where the bomb will be relative to it by then.
+            const float Time = Fuse * Step / Steps;
+            const FVector To = Bomb.GetLocationAt(Time) - Boss->GetVelocity() * Time;
+            if (Boss->TraceHull(From, To, Point))
+            {
+                OutTime = Time;
+                return Point + Boss->GetVelocity() * Time;
+            }
+            From = To;
+        }
+    }
+    OutTime = Fuse;
+    return Bomb.GetLocationAt(Fuse);
+}
+
+void ASkyBattlefield::UpdateBombs(float DeltaTime)
+{
+    const float Fuse = GetDefault<USkyBombSettings>()->Fuse;
+    TArray<TPair<FVector, bool>, TInlineAllocator<4>> Blasts;
+    for (int32 Index = Bombs.Num() - 1; Index >= 0; --Index)
+    {
+        FSkyBomb& Bomb = Bombs[Index];
+        Bomb.Age += DeltaTime;
+        const FVector Next = Bomb.GetLocationAt(FMath::Min(Bomb.Age, Fuse));
+        const FVector Motion = Next - Bomb.Location;
+        bool bDone = Bomb.Age >= Fuse || Next.Z <= 0.0;
+        FVector Place = Next;
+        for (const TWeakObjectPtr<USkyCombatantComponent>& Weak : Combatants)
+        {
+            const USkyCombatantComponent* Other = Weak.Get();
+            // It has already moved in this frame, so its way began where it was before.
+            if (Other && Other->bPlayerSide != Bomb.bFriendly && !Other->IsDown()
+                && ClosestApproach(Bomb.Location - Other->GetLocation() + Other->GetVelocity() * DeltaTime, Motion - Other->GetVelocity() * DeltaTime) < FMath::Max(MissileHitRadius, Other->HitRadius))
+            {
+                Place = Other->GetLocation();
+                bDone = true;
+                break;
+            }
+        }
+        if (FVector Point; Bomb.bFriendly && Boss.IsValid() && Boss->TraceHull(Bomb.Location, Next, Point))
+        {
+            Place = Point;
+            bDone = true;
+        }
+        Bomb.Location = Next;
+        if (FVector::DistSquared(Bomb.TrailEnd, Next) > FMath::Square(1600.0))
+        {
+            // Not right in front of the aircraft that fired it, where it would fill the view.
+            if (Bomb.Age > 0.35f)
+            {
+                AddTrail(Bomb.TrailEnd, Next, 220.f, 650.f, 1.6f, 0.6f, 0.6f);
+            }
+            Bomb.TrailEnd = Next;
+        }
+        // Pulses faster and faster until it goes off.
+        const float Pulse = 0.65f + 0.35f * FMath::Sin(Bomb.Age * Bomb.Age * 9.f);
+        const float Size = FMath::GetMappedRangeValueClamped(FVector2f(0.05f, 0.9f), FVector2f(60.f, 950.f), Bomb.Age);
+        AddGlow(Next, FVector::ZeroVector, Size, Size * 0.8f, 0.05f, FVector3f(16.f, 34.f, 60.f) * Pulse);
+        if (bDone)
+        {
+            Blasts.Emplace(Place, Bomb.bFriendly);
+            Bombs.RemoveAtSwap(Index);
+        }
+    }
+    // Afterwards, because winning or losing by a blast may change everything here.
+    for (const TPair<FVector, bool>& One : Blasts)
+    {
+        Blast(One.Key, One.Value);
+    }
+}
+
+void ASkyBattlefield::Blast(const FVector& Location, bool bFriendly)
+{
+    const USkyBombSettings& Settings = *GetDefault<USkyBombSettings>();
+    const double Radius = Settings.DamageDiameter * 50.0;
+    int32 Hit = 0;
+    for (USkyCombatantComponent* Other : GetSide(!bFriendly))
+    {
+        if (!Other->IsDown() && FVector::DistSquared(Other->GetLocation(), Location) < FMath::Square(Radius))
+        {
+            ++Hit;
+            Other->TakeBlast((Location - Other->GetLocation()).GetSafeNormal(), Settings.DamageInMissiles);
+        }
+    }
+    UE_LOG(LogSkyCombat, Log, TEXT("Bomb goes off, %d hit"), Hit);
+    if (Cloudscape && Settings.CloudDiameter > 0.f)
+    {
+        Cloudscape->BlowHole(Location, Settings.CloudDiameter * 0.5f);
+    }
+
+    ++Explosions;
+    LastExplosion = Location;
+    ExplosionLoudness = 1.8f;
+    const float Size = Radius * 2.0;
+    // A flash as large as what it hits, then lumps of fire, and dark smoke that stays for a while.
+    AddGlow(Location, FVector::ZeroVector, Size * 0.3f, Size, 0.16f, FVector3f(70.f, 60.f, 46.f));
+    for (int32 Index = 0; Index < 60; ++Index)
+    {
+        const FVector Way = FMath::VRand();
+        AddGlow(Location + Way * Size * FMath::FRandRange(0.18f, 0.34f), Way * Size * FMath::FRandRange(0.08f, 0.3f), Size * FMath::FRandRange(0.22f, 0.38f), Size * 0.06f, FMath::FRandRange(0.5f, 1.5f), FVector3f(44.f, 16.f, 3.5f) * FMath::FRandRange(0.5f, 1.2f));
+    }
+    for (int32 Index = 0; Index < 46; ++Index)
+    {
+        const FVector Way = FMath::VRand();
+        AddSmoke(Location + Way * Size * FMath::FRandRange(0.08f, 0.3f), Way * Size * FMath::FRandRange(0.06f, 0.2f), Size * 0.18f, Size * FMath::FRandRange(0.6f, 0.9f), FMath::FRandRange(3.f, 5.5f), 1.f, FMath::FRandRange(0.02f, 0.09f));
+    }
+    // The blast wave: a ring of torn cloud racing outwards as fast as the hole opens.
+    const double Reach = Settings.CloudDiameter * 50.0;
+    for (int32 Index = 0; Index < 48; ++Index)
+    {
+        const FVector Way = FRotator(FMath::FRandRange(-7.f, 7.f), Index * 7.5, 0.0).Vector();
+        AddSmoke(Location + Way * Reach * 0.12, Way * Reach * 0.85, Reach * 0.05f, Reach * 0.17f, 1.1f, 0.5f, 1.f);
+    }
 }
 
 void ASkyBattlefield::UpdateBullets(float DeltaTime)

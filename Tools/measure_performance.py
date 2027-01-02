@@ -121,6 +121,11 @@ def tick(delta):
         console(pawn, 'summon /Script/SkyCombat.SkyBoss')
     if flight not in ('battle', 'boss'):
         pawn.get_movement_component().set_editor_property('forward_speed', SPEED)
+    # SKY_HOLES=1 drops bombs all the time, which also keeps as many holes in the clouds as there can be. Start the game with
+    # -ini:Game:[/Script/SkyCombat.SkyBombSettings]:Count=500 or they run out.
+    if os.environ.get('SKY_HOLES') and now - state.get('hole', -9.0) > 1.5:
+        state['hole'] = now
+        pawn.drop_bomb()
     if state['capturing']:
         foes = live(unreal.SkyEnemyPawn)
         place = pawn.get_actor_location()

@@ -102,6 +102,10 @@ public:
     /** Fires one missile if one is ready; it only follows the target when locked. */
     bool FireMissile();
 
+    /** Throws a bomb ahead if one is ready. See USkyBombSettings. */
+    bool FireBomb();
+    FVector GetBombMuzzle() const;
+
     /** Full health and ammunition, no lock. */
     void Restore();
 
@@ -122,6 +126,8 @@ public:
     int32 GetBullets() const { return Bullets; }
     int32 GetMissiles() const { return Missiles; }
     int32 GetReadyMissiles() const;
+    int32 GetBombs() const { return Bombs; }
+    bool IsBombReady() const { return Bombs > 0 && BombReload <= 0.f && !IsDown(); }
     bool IsFiring() const { return bFiring; }
 
     FVector GetLocation() const;
@@ -133,12 +139,15 @@ public:
     /** From points at where the shot came from. */
     void TakeBullet(const FVector& From);
     void TakeMissile(const FVector& From);
+    /** Damage of this many missiles at once. */
+    void TakeBlast(const FVector& From, float Missiles);
     /** Destroyed at once, by hitting the sea. */
     void Crash();
 
     /** Counts hits, so that others can react to new ones. */
     int32 HitsTaken = 0;
     int32 MissilesFired = 0;
+    int32 BombsFired = 0;
 
     FSimpleMulticastDelegate OnDown;
     /** Direction the shot came from (world), and health lost. */
@@ -163,6 +172,8 @@ private:
     float Lock = 0.f;
     int32 Bullets = 0;
     int32 Missiles = 0;
+    int32 Bombs = 0;
+    float BombReload = 0.f;
     float RailReload[2] = { 0.f, 0.f };
     float ShotTimer = 0.f;
     float SightTimer = 0.f;

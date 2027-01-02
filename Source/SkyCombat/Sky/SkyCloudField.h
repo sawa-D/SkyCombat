@@ -63,7 +63,13 @@ public:
     static constexpr float BulgeTile = 2600.f;
     static constexpr float DetailTile = 830.f;
 
+    /** Holes blown into the clouds at the same time. The material has one parameter for each. Eight took the GPU over 16.7 ms in the boss fight. */
+    static constexpr int32 MaxHoles = 4;
+
     void Build(const FSkyCloudSettings& InSettings);
+
+    /** Clears the air inside these balls: centre and radius in metres. Cloud is back to its full thickness EdgeSoftness outside. */
+    void SetHoles(TConstArrayView<FVector4f> InHoles) { Holes = InHoles; }
 
     /** Cloud thickness at a position in metres: 0 in clear air, 1 inside a cloud. Same formula as the material. */
     float SampleDensity(const FVector& Position) const;
@@ -93,4 +99,5 @@ private:
     FSkyCloudSettings Settings;
     TArray<uint8> Shape;
     TArray<uint8> Noise;
+    TArray<FVector4f, TInlineAllocator<MaxHoles>> Holes;
 };

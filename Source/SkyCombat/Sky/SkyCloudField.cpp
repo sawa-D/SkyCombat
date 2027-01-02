@@ -256,8 +256,13 @@ float FSkyCloudField::SampleDepth(const FVector& Position) const
     {
         return 0.f;
     }
-    Distance += (0.5f - SampleNoise(Position, BulgeTile, 0)) * Settings.BulgeDepth;
-    Distance += (0.5f - SampleNoise(Position, DetailTile, 1)) * Settings.DetailDepth;
+    const float Detail = (0.5f - SampleNoise(Position, DetailTile, 1)) * Settings.DetailDepth;
+    Distance += (0.5f - SampleNoise(Position, BulgeTile, 0)) * Settings.BulgeDepth + Detail;
+    for (const FVector4f& Hole : Holes)
+    {
+        // The edge is ragged like the cloud itself.
+        Distance = FMath::Max(Distance, Hole.W - FVector3f::Distance(FVector3f(Position), FVector3f(Hole)) + Detail * 0.5f);
+    }
     return FMath::Max(-Distance, 0.f);
 }
 

@@ -41,6 +41,8 @@ private:
     /** Enemy box, lock, gun aim, warnings, ammunition and damage. */
     void DrawCombat(const ASkyFlightPawn& Pawn, const FVector2D& Radar, float Scale);
     void DrawTarget(const ASkyFlightPawn& Pawn, float Scale);
+    /** Ring as large as the blast, where a bomb fired now would go off. Bright when an enemy will be inside. */
+    void DrawBombSight(const ASkyFlightPawn& Pawn, float Scale);
     void DrawMessages(const ASkyFlightPawn& Pawn, float Scale);
 
     /** Large message when a stage begins; objective and enemies left, small in the corner. */
