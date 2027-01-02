@@ -43,6 +43,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Clouds")
     void BlowHole(const FVector& WorldLocation, float Radius);
 
+    /** Lights the clouds up around a world position; 0 puts it out. Real lights do not reach them. Brightness 3 is about that of a sunlit cloud. */
+    void SetFlash(const FVector& WorldLocation, float Brightness);
+
     /** All holes are gone at once. */
     UFUNCTION(BlueprintCallable, Category = "Clouds")
     void CloseHoles();

@@ -2,6 +2,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -17,8 +18,10 @@ DEFINE_LOG_CATEGORY(LogSkyCombat);
 
 namespace
 {
-    constexpr int32 SmokeCount = 1400;
-    constexpr int32 GlowCount = 160;
+    constexpr int32 SmokeCount = 1700;
+    constexpr int32 GlowCount = 260;
+    constexpr int32 FireCount = 160;
+    constexpr int32 WaveCount = 6;
     constexpr int32 TracerCount = 128;
     constexpr float BulletLife = 1.5f;
     /** How close (cm) a shot has to pass to count as a hit. Generous, because targets are small and fast. */
@@ -69,7 +72,7 @@ void FSkyParticlePool::Clear()
     }
 }
 
-void FSkyParticlePool::Update(float DeltaTime, bool bFadeOpacity)
+void FSkyParticlePool::Update(float DeltaTime, ESkyParticleLook Look)
 {
     for (int32 Index = 0; Index < Items.Num(); ++Index)
     {
@@ -82,18 +85,31 @@ void FSkyParticlePool::Update(float DeltaTime, bool bFadeOpacity)
             continue;
         }
         Item.Location += Item.Velocity * DeltaTime;
-        Item.Velocity *= FMath::Exp(-1.5f * DeltaTime);
+        Item.Velocity *= FMath::Exp(-Item.Drag * DeltaTime);
+        Item.Velocity.Z -= Item.Gravity * DeltaTime;
         const float Progress = Item.Age / Item.Life;
         // Grows quickly at first, then settles.
         const float Size = FMath::Lerp(Item.StartSize, Item.EndSize, FMath::Sqrt(Progress));
+        if (Item.Streak > 0.f)
+        {
+            Item.Stretch = Item.Velocity * Item.Streak;
+        }
         const double Length = Item.Stretch.Size();
         Transforms[Index] = Length > 0.0
             // Longer than the gap it fills, because the ends of an oval are thin.
             ? FTransform(Item.Stretch.ToOrientationQuat(), Item.Location, FVector(Length * 2.2 + Size, Size, Size) / 100.0)
             : FTransform(FQuat::Identity, Item.Location, FVector(Size / 100.f));
+        if (Look == ESkyParticleLook::Fire)
+        {
+            // The material does the cooling.
+            Looks[Index * 3] = Progress;
+            Looks[Index * 3 + 1] = Item.Look.Y;
+            Looks[Index * 3 + 2] = Item.Look.Z;
+            continue;
+        }
         const float Fade = 1.f - Progress;
         Looks[Index * 3] = Item.Look.X * Fade;
-        Looks[Index * 3 + 1] = bFadeOpacity ? Item.Look.Y : Item.Look.Y * Fade;
+        Looks[Index * 3 + 1] = Look == ESkyParticleLook::Smoke ? Item.Look.Y : Item.Look.Y * Fade;
         Looks[Index * 3 + 2] = Item.Look.Z * Fade;
     }
     Mesh->SetCustomData(0, Items.Num() - 1, Looks, false);
@@ -122,6 +138,13 @@ ASkyBattlefield::ASkyBattlefield()
     SmokeMesh = Make(TEXT("Smoke"), Sphere.Object);
     GlowMesh = Make(TEXT("Glow"), Sphere.Object);
     TracerMesh = Make(TEXT("Tracers"), Cube.Object);
+    FireMesh = Make(TEXT("Fire"), Sphere.Object);
+    WaveMesh = Make(TEXT("Waves"), Sphere.Object);
+    FlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FlashLight"));
+    FlashLight->SetupAttachment(RootComponent);
+    FlashLight->SetIntensityUnits(ELightUnits::Candelas);
+    FlashLight->SetCastShadows(false);
+    FlashLight->SetVisibility(false);
 }
 
 ASkyBattlefield* ASkyBattlefield::Get(UWorld* World)
@@ -154,6 +177,10 @@ void ASkyBattlefield::BeginPlay()
 
     Smoke.Init(SmokeMesh, SmokeCount);
     Glow.Init(GlowMesh, GlowCount);
+    FireMesh->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Combat/M_Fire.M_Fire")));
+    WaveMesh->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Combat/M_Shock.M_Shock")));
+    Fire.Init(FireMesh, FireCount);
+    Waves.Init(WaveMesh, WaveCount);
     TArray<FTransform> Empty;
     Empty.Init(Unused, TracerCount);
     TracerMesh->AddInstances(Empty, false);
@@ -281,6 +308,10 @@ void ASkyBattlefield::Clear()
     Bombs.Reset();
     Smoke.Clear();
     Glow.Clear();
+    Fire.Clear();
+    Waves.Clear();
+    Debris.Reset();
+    FlashSize = 0.f;
     if (Cloudscape)
     {
         Cloudscape->CloseHoles();
@@ -305,16 +336,108 @@ void ASkyBattlefield::AddGlow(const FVector& Location, const FVector& Velocity, 
     Glow.Add({ Location, Velocity, StartSize, EndSize, 0.f, Life, Color });
 }
 
+void ASkyBattlefield::AddFire(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, float Heat)
+{
+    Fire.Add({ Location, Velocity, StartSize, EndSize, 0.f, Life, FVector3f(0.f, Heat, FMath::FRandRange(0.01f, 1.f)) });
+}
+
+void ASkyBattlefield::Burst(const FVector& Location, const FVector& Velocity, float Size, int32 Sparks, int32 Pieces, float WaveSize)
+{
+    for (int32 Index = 0; Index < Sparks; ++Index)
+    {
+        FSkyParticle Spark = { Location, Velocity + FMath::VRand() * Size * FMath::FRandRange(2.f, 6.f), Size * 0.02f, Size * 0.006f, 0.f, FMath::FRandRange(0.5f, 1.5f), FVector3f(46.f, 20.f, 5.f) };
+        Spark.Gravity = 3000.f;
+        Spark.Streak = 0.05f;
+        Glow.Add(Spark);
+    }
+    for (int32 Index = 0; Index < Pieces; ++Index)
+    {
+        // Rather up than down, so that they are seen to fall.
+        const FVector Way = (FMath::VRand() + FVector(0.0, 0.0, 0.35)).GetSafeNormal();
+        Debris.Add({ Location, Velocity + Way * Size * FMath::FRandRange(1.f, 2.5f), Location, Size * FMath::FRandRange(0.07f, 0.13f), FMath::FRandRange(1.f, 2.2f) });
+    }
+    Waves.Add({ Location, Velocity, WaveSize * 0.1f, WaveSize, 0.f, 0.55f, FVector3f(1.2f, 0.f, 0.f) });
+    // A small one does not put out a large one.
+    if (Size > FlashSize * FMath::Exp(-FlashAge * 4.f))
+    {
+        FlashSize = Size;
+        FlashAge = 0.f;
+        FlashLight->SetWorldLocation(Location);
+    }
+}
+
+void ASkyBattlefield::UpdateDebris(float DeltaTime)
+{
+    for (int32 Index = Debris.Num() - 1; Index >= 0; --Index)
+    {
+        FSkyDebris& Piece = Debris[Index];
+        Piece.Age += DeltaTime;
+        if (Piece.Age >= Piece.Life)
+        {
+            Debris.RemoveAtSwap(Index);
+            continue;
+        }
+        Piece.Location += Piece.Velocity * DeltaTime;
+        Piece.Velocity *= FMath::Exp(-0.9f * DeltaTime);
+        Piece.Velocity.Z -= 3500.f * DeltaTime;
+        const float Left = 1.f - Piece.Age / Piece.Life;
+        if (FVector::DistSquared(Piece.TrailEnd, Piece.Location) > FMath::Square(Piece.Size * 2.5))
+        {
+            // Reaches back over the piece before it, or the trail looks like beads.
+            AddTrail(Piece.TrailEnd * 2.0 - Piece.Location, Piece.Location, Piece.Size * (0.4f + 0.6f * Left), Piece.Size * 2.2f, 1.5f, 0.95f * Left, 0.06f);
+            Piece.TrailEnd = Piece.Location;
+        }
+        AddGlow(Piece.Location, Piece.Velocity, Piece.Size * 0.5f * Left, Piece.Size * 0.4f * Left, DeltaTime * 1.5f, FVector3f(40.f, 15.f, 3.f) * Left);
+    }
+}
+
+void ASkyBattlefield::UpdateFlash(float DeltaTime)
+{
+    if (FlashSize <= 0.f)
+    {
+        if (FlashLight->IsVisible())
+        {
+            FlashLight->SetVisibility(false);
+            if (Cloudscape)
+            {
+                Cloudscape->SetFlash(FVector::ZeroVector, 0.f);
+            }
+        }
+        return;
+    }
+    // A white flash, then the glow of the fire.
+    const float Flash = FMath::Exp(-FlashAge * 14.f), Glowing = 0.3f * FMath::Exp(-FlashAge * 2.6f);
+    const float Strength = Flash + Glowing;
+    FlashAge += DeltaTime;
+    if (Strength < 0.01f)
+    {
+        FlashSize = 0.f;
+        return;
+    }
+    const float Metres = FlashSize / 100.f;
+    FlashLight->SetVisibility(true);
+    // About five times as bright as the sun at its own size away.
+    FlashLight->SetIntensity(50.f * Metres * Metres * Strength);
+    FlashLight->SetAttenuationRadius(FlashSize * 6.f);
+    FlashLight->SetLightColor(FMath::Lerp(FLinearColor(1.f, 0.45f, 0.14f), FLinearColor(1.f, 0.85f, 0.65f), Flash / Strength));
+    if (Cloudscape)
+    {
+        Cloudscape->SetFlash(FlashLight->GetComponentLocation(), FMath::Square(FMath::Min(Metres / 250.f, 1.5f)) * (5.f * Flash + 4.f * Glowing));
+    }
+}
+
 void ASkyBattlefield::Explode(const FVector& Location, const FVector& Velocity, float Size)
 {
     ++Explosions;
     LastExplosion = Location;
     ExplosionLoudness = 1.f;
-    AddGlow(Location, Velocity * 0.5, Size * 0.5f, Size * 1.6f, 0.35f, FVector3f(60.f, 34.f, 12.f));
-    for (int32 Index = 0; Index < 12; ++Index)
+    ExplosionReach = Size * 20.f;
+    Burst(Location, Velocity * 0.5, Size, 16, 5, Size * 9.f);
+    AddFire(Location, Velocity * 0.5, Size * 0.5f, Size * 1.5f, 0.6f, 1.3f);
+    for (int32 Index = 0; Index < 11; ++Index)
     {
         const FVector Direction = FMath::VRand();
-        AddGlow(Location, Velocity * 0.5 + Direction * Size * FMath::FRandRange(3.f, 8.f), Size * 0.12f, Size * 0.03f, FMath::FRandRange(0.5f, 1.1f), FVector3f(36.f, 14.f, 3.f));
+        AddFire(Location + Direction * Size * 0.25, Velocity * 0.5 + Direction * Size * FMath::FRandRange(0.6f, 2.f), Size * 0.35f, Size * FMath::FRandRange(0.8f, 1.3f), FMath::FRandRange(0.6f, 1.3f), FMath::FRandRange(0.8f, 1.15f));
     }
     for (int32 Index = 0; Index < 22; ++Index)
     {
@@ -330,8 +453,12 @@ void ASkyBattlefield::Tick(float DeltaTime)
     UpdateBullets(DeltaTime);
     UpdateMissiles(DeltaTime);
     UpdateBombs(DeltaTime);
-    Smoke.Update(DeltaTime, true);
-    Glow.Update(DeltaTime, false);
+    UpdateDebris(DeltaTime);
+    UpdateFlash(DeltaTime);
+    Smoke.Update(DeltaTime, ESkyParticleLook::Smoke);
+    Glow.Update(DeltaTime, ESkyParticleLook::Glow);
+    Fire.Update(DeltaTime, ESkyParticleLook::Fire);
+    Waves.Update(DeltaTime, ESkyParticleLook::Glow);
 }
 
 FVector FSkyBomb::GetLocationAt(float Time) const
@@ -459,18 +586,21 @@ void ASkyBattlefield::Blast(const FVector& Location, bool bFriendly)
     ++Explosions;
     LastExplosion = Location;
     ExplosionLoudness = 1.8f;
+    ExplosionReach = 250000.f;
     const float Size = Radius * 2.0;
-    // A flash as large as what it hits, then lumps of fire, and dark smoke that stays for a while.
-    AddGlow(Location, FVector::ZeroVector, Size * 0.3f, Size, 0.16f, FVector3f(70.f, 60.f, 46.f));
-    for (int32 Index = 0; Index < 60; ++Index)
+    // Fire that fills what it hits, and dark smoke that stays for a while.
+    Burst(Location, FVector::ZeroVector, Size, 60, 14, Settings.CloudDiameter * 100.f);
+    AddFire(Location, FVector::ZeroVector, Size * 0.25f, Size * 0.85f, 0.7f, 1.5f);
+    for (int32 Index = 0; Index < 46; ++Index)
     {
+        // Rises a little, as hot air does.
         const FVector Way = FMath::VRand();
-        AddGlow(Location + Way * Size * FMath::FRandRange(0.18f, 0.34f), Way * Size * FMath::FRandRange(0.08f, 0.3f), Size * FMath::FRandRange(0.22f, 0.38f), Size * 0.06f, FMath::FRandRange(0.5f, 1.5f), FVector3f(44.f, 16.f, 3.5f) * FMath::FRandRange(0.5f, 1.2f));
+        AddFire(Location + Way * Size * FMath::FRandRange(0.03f, 0.2f), Way * Size * FMath::FRandRange(0.2f, 0.75f) + FVector(0.0, 0.0, Size * 0.08), Size * 0.14f, Size * FMath::FRandRange(0.3f, 0.5f), FMath::FRandRange(0.9f, 2.1f), FMath::FRandRange(0.8f, 1.25f));
     }
     for (int32 Index = 0; Index < 46; ++Index)
     {
         const FVector Way = FMath::VRand();
-        AddSmoke(Location + Way * Size * FMath::FRandRange(0.08f, 0.3f), Way * Size * FMath::FRandRange(0.06f, 0.2f), Size * 0.18f, Size * FMath::FRandRange(0.6f, 0.9f), FMath::FRandRange(3.f, 5.5f), 1.f, FMath::FRandRange(0.02f, 0.09f));
+        AddSmoke(Location + Way * Size * FMath::FRandRange(0.02f, 0.12f), Way * Size * FMath::FRandRange(0.1f, 0.4f) + FVector(0.0, 0.0, Size * 0.08), Size * 0.03f, Size * FMath::FRandRange(0.5f, 0.8f), FMath::FRandRange(4.f, 7.f), 1.f, FMath::FRandRange(0.02f, 0.09f));
     }
     // The blast wave: a ring of torn cloud racing outwards as fast as the hole opens.
     const double Reach = Settings.CloudDiameter * 50.0;

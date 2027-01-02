@@ -49,6 +49,13 @@ const float Thinning = lerp(NearExtinction, 1.0, smoothstep(0.0, 30000.0, Distan
 return float2(Density * Density * Extinction * Thinning, lerp(0.86, 0.995, Raised));
 '''
 
+FLASH_CODE = '''
+if (Flash.w <= 0.0) { return float3(0.0, 0.0, 0.0); }
+const float Away = distance(P * 0.01, Flash.xyz) / 260.0;
+// White only: the cloud material is grey to be cheap, and only the red part of this counts.
+return float3(1.0, 1.0, 1.0) * Extinction * Flash.w / (1.0 + Away * Away) * saturate(2.0 - Away * 0.2);
+'''
+
 
 def fresh_material(name, folder=FOLDER):
     path = f'{folder}/{name}'
@@ -136,6 +143,11 @@ def build_clouds():
     LIB.connect_material_expressions(cloud, '', albedo, '')
     LIB.connect_material_property(albedo, '', unreal.MaterialProperty.MP_BASE_COLOR)
     LIB.connect_material_property(density, '', unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    # Lit up by an explosion. Real lights do not reach these clouds. Set by ASkyCloudscape::SetFlash: place and brightness.
+    flash = custom(m, FLASH_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3, {
+        'P': (position, ''), 'Extinction': (density, ''),
+        'Flash': (node(m, unreal.MaterialExpressionVectorParameter, -500, 1100, parameter_name='Flash', default_value=unreal.LinearColor(0, 0, 0, 0)), 'RGBA')}, -100, 900)
+    LIB.connect_material_property(flash, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     LIB.recompile_material(m)
     unreal.EditorAssetLibrary.save_loaded_asset(m)
     return m

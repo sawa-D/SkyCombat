@@ -531,7 +531,7 @@ void ASkyBoss::UpdateFire(float DeltaTime)
         {
             const float Size = bEngine ? 2200.f : 1000.f;
             Battlefield->AddSmoke(Location, Motion * 0.3 + FMath::VRand() * 500.0, Size, Size * 3.5f, bEngine ? 8.f : 5.f, 0.9f, 0.05f);
-            Battlefield->AddGlow(Location + FMath::VRand() * Size * 0.3, Motion, Size * 0.7f, Size * 0.3f, 0.3f, FVector3f(36.f, 14.f, 3.f));
+            Battlefield->AddFire(Location + FMath::VRand() * Size * 0.3, Motion * 0.9, Size * 0.5f, Size, 0.55f, 0.8f);
         }
     }
 }

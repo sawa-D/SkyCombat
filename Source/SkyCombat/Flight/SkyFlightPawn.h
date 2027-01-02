@@ -305,6 +305,8 @@ private:
     int32 MissilesSeen = 0;
     int32 BombsSeen = 0;
     int32 ExplosionsSeen = 0;
+    /** 1 right after an explosion next to the aircraft. */
+    float BlastShake = 0.f;
 
     /** Flies the player's aircraft when the console variable sky.Autopilot is on, for testing. */
     FSkyPilot Autopilot;

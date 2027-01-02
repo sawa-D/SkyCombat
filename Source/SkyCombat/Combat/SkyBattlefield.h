@@ -12,10 +12,11 @@ class ASkyBoss;
 class ASkyCloudscape;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+class UPointLightComponent;
 class UStaticMesh;
 class USkyCombatantComponent;
 
-/** One puff of smoke or one glowing spark. */
+/** One puff of smoke, lump of fire or glowing spark. */
 struct FSkyParticle
 {
     FVector Location = FVector::ZeroVector;
@@ -25,10 +26,35 @@ struct FSkyParticle
     float Age = 0.f;
     /** 0 means the slot is free. */
     float Life = 0.f;
-    /** Smoke: opacity, brightness, unused. Glow: emitted colour. */
+    /** Smoke: opacity, brightness, seed (0 for a trail). Glow: emitted colour. Fire: unused, heat, seed. */
     FVector3f Look = FVector3f::ZeroVector;
     /** Direction and length (cm) of the stretch of trail this covers; zero for a round puff. */
     FVector Stretch = FVector::ZeroVector;
+    /** Downwards (cm/s2). */
+    float Gravity = 0.f;
+    /** How quickly the air stops it. */
+    float Drag = 1.5f;
+    /** Drawn as a line as long as the way it makes in this many seconds. */
+    float Streak = 0.f;
+};
+
+/** What the three numbers of a particle do as it ages. */
+enum class ESkyParticleLook : uint8
+{
+    Smoke,
+    Glow,
+    Fire
+};
+
+/** A burning piece thrown out by an explosion, dragging smoke behind it. */
+struct FSkyDebris
+{
+    FVector Location;
+    FVector Velocity;
+    FVector TrailEnd;
+    float Size;
+    float Life;
+    float Age = 0.f;
 };
 
 /** A fixed number of particles drawn as instances of one mesh; the oldest is reused when full. */
@@ -41,7 +67,7 @@ struct FSkyParticlePool
 
     void Init(UInstancedStaticMeshComponent* InMesh, int32 Count);
     void Add(const FSkyParticle& Particle);
-    void Update(float DeltaTime, bool bFadeOpacity);
+    void Update(float DeltaTime, ESkyParticleLook Look);
     void Clear();
 
 private:
@@ -149,6 +175,9 @@ public:
     void AddTrail(const FVector& From, const FVector& To, float StartSize, float EndSize, float Life, float Opacity, float Brightness);
     void AddGlow(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, const FVector3f& Color);
 
+    /** A lump of fire. Heat 1 starts white-hot, 0.5 orange. */
+    void AddFire(const FVector& Location, const FVector& Velocity, float StartSize, float EndSize, float Life, float Heat);
+
     /** Removes all bullets, missiles, smoke and fire. */
     void Clear();
 
@@ -156,6 +185,8 @@ public:
     int32 Explosions = 0;
     /** Of the last one; 1 is an ordinary one. */
     float ExplosionLoudness = 1.f;
+    /** How far off (cm) the last one still shakes an aircraft. */
+    float ExplosionReach = 1.f;
 
     virtual void Tick(float DeltaTime) override;
 
@@ -168,6 +199,10 @@ private:
     void UpdateBullets(float DeltaTime);
     void UpdateMissiles(float DeltaTime);
     void UpdateBombs(float DeltaTime);
+    void UpdateDebris(float DeltaTime);
+    void UpdateFlash(float DeltaTime);
+    /** Sparks, burning pieces, a blast wave and light on everything around. Size as in Explode. */
+    void Burst(const FVector& Location, const FVector& Velocity, float Size, int32 Sparks, int32 Pieces, float WaveSize);
     /** The bomb goes off: damage, fire, and a hole in the clouds. */
     void Blast(const FVector& Location, bool bFriendly);
 
@@ -180,11 +215,27 @@ private:
     UPROPERTY()
     TObjectPtr<UInstancedStaticMeshComponent> TracerMesh;
 
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> FireMesh;
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> WaveMesh;
+
+    /** Shines on aircraft and smoke; the clouds have their own (ASkyCloudscape::SetFlash). */
+    UPROPERTY()
+    TObjectPtr<UPointLightComponent> FlashLight;
+
     UPROPERTY(Transient)
     TObjectPtr<ASkyCloudscape> Cloudscape;
 
     FSkyParticlePool Smoke;
     FSkyParticlePool Glow;
+    FSkyParticlePool Fire;
+    FSkyParticlePool Waves;
+    TArray<FSkyDebris> Debris;
+    /** Of the brightest explosion now: its size (cm) and age. */
+    float FlashSize = 0.f;
+    float FlashAge = 0.f;
     TArray<FSkyBullet> Bullets;
     TArray<FSkyMissile> Missiles;
     TArray<FSkyBomb> Bombs;

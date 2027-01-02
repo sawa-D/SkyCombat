@@ -192,7 +192,7 @@ void ASkyEnemyPawn::Fall(float DeltaTime)
         {
             const FVector At = GetActorLocation() - GetActorForwardVector() * TrailDistance;
             Battlefield->AddSmoke(At, GetVelocity() * 0.15 + FMath::VRand() * 300.0, 500.f, 1900.f, 4.f, 0.95f, 0.04f);
-            Battlefield->AddGlow(At, GetVelocity() * 0.5, 500.f, 120.f, 0.25f, FVector3f(36.f, 14.f, 3.f));
+            Battlefield->AddFire(At, GetVelocity() * 0.6, 350.f, 700.f, 0.4f, 0.85f);
         }
         if (DownTime >= FallTime || GetActorLocation().Z < 3000.0)
         {

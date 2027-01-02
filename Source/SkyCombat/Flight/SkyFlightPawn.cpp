@@ -51,6 +51,8 @@ namespace
     constexpr float ShakeAngle = 0.12f;
     /** Extra vibration, in the same unit, right after a hit. */
     constexpr float HitShake = 7.f;
+    /** The same for an explosion right next to the aircraft. */
+    constexpr float NearBlastShake = 9.f;
 
     /** The sea is at height 0; the aircraft is destroyed when its middle gets this low (cm). */
     constexpr double CrashHeight = 400.0;
@@ -525,6 +527,7 @@ bool ASkyFlightPawn::IsShotDown() const
 void ASkyFlightPawn::StartOver()
 {
     HitFlash = 0.f;
+    BlastShake = 0.f;
     if (Battlefield)
     {
         Battlefield->Clear();
@@ -612,6 +615,7 @@ void ASkyFlightPawn::UpdateAudio()
             ExplosionsSeen = Battlefield->Explosions;
             const double Distance = FVector::Dist(Battlefield->LastExplosion, GetActorLocation());
             Audio->PlayBoom(FMath::Clamp(1.2f - Distance / 250000.0, 0.1, 1.0) * Battlefield->ExplosionLoudness);
+            BlastShake = FMath::Max<float>(BlastShake, 1.0 - Distance / Battlefield->ExplosionReach);
         }
     }
 }
@@ -722,7 +726,8 @@ void ASkyFlightPawn::UpdateSpeedFeel(float DeltaTime)
 
     // Squared so that it is calm at cruise and only builds up near the limits.
     const float Shake = FMath::Min(0.4f * Speed * Speed + 0.6f * Load * Load + Tuning.CloudShake * CloudDensity + (Combatant->IsFiring() ? 0.25f : 0.f), 1.f) * Tuning.ShakeStrength
-        + HitShake * HitFlash * HitFlash * Tuning.ShakeStrength;
+        + (HitShake * HitFlash * HitFlash + NearBlastShake * BlastShake) * Tuning.ShakeStrength;
+    BlastShake *= FMath::Exp(-3.f * DeltaTime);
     ShakeTime += DeltaTime * ShakeFrequency;
     auto Noise = [this](float Channel)
     {

@@ -102,6 +102,15 @@ void ASkyCloudscape::BlowHole(const FVector& WorldLocation, float Radius)
     ApplyHoles();
 }
 
+void ASkyCloudscape::SetFlash(const FVector& WorldLocation, float Brightness)
+{
+    if (CloudInstance)
+    {
+        const FVector Place = WorldLocation / 100.0;
+        CloudInstance->SetVectorParameterValue(TEXT("Flash"), FLinearColor(Place.X, Place.Y, Place.Z, Brightness));
+    }
+}
+
 void ASkyCloudscape::CloseHoles()
 {
     Holes.Reset();
