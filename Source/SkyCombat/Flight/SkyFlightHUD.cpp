@@ -92,6 +92,7 @@ void ASkyFlightHUD::DrawHUD()
     ASkyPlayerController* Player = Cast<ASkyPlayerController>(PlayerOwner);
     const ESkyMenu Menu = Player ? Player->GetMenu() : ESkyMenu::None;
     MenuBoxes.Reset();
+    ArrowBoxes.Reset();
     if (Menu != ESkyMenu::None)
     {
         // Without the flight display, which would show through.
@@ -195,7 +196,41 @@ void ASkyFlightHUD::DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sor
             AddQuad(Edge, Box.Min, FVector2D(Right, Box.Min.Y), FVector2D(Right, Box.Max.Y), FVector2D(Box.Min.X, Box.Max.Y));
             DrawShape(Edge, HudGreen);
         }
-        DrawCentered(Items[Index], 26.f, CenterX, Box.Min.Y + 8.f * Scale, Scale, bSelected ? HudGreen : FLinearColor(0.75f, 0.8f, 0.8f, 0.8f));
+        const FLinearColor Color = bSelected ? HudGreen : FLinearColor(0.75f, 0.8f, 0.8f, 0.8f);
+        if (Player.IsVolumeItem(Index))
+        {
+            DrawVolumeItem(Items[Index], Box, Scale, Color);
+        }
+        else
+        {
+            DrawCentered(Items[Index], 26.f, CenterX, Box.Min.Y + 8.f * Scale, Scale, Color);
+        }
+    }
+}
+
+void ASkyFlightHUD::DrawVolumeItem(const FString& Name, const FBox2D& Box, float Scale, const FLinearColor& Color)
+{
+    const ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>();
+    const int32 Volume = Mode ? Mode->GetMusicVolume() : 0;
+    const float TextTop = Box.Min.Y + 8.f * Scale;
+    DrawTextAt(Name, TEXT("Regular"), 26.f, Box.Min.X + 28.f * Scale, TextTop, false, Scale, Color);
+
+    const FVector2D Middle(Box.Max.X - 92.0 * Scale, Box.GetCenter().Y);
+    DrawCentered(FString::Printf(TEXT("%d%%"), Volume), 26.f, Middle.X, TextTop, Scale, Color);
+    for (const int32 Direction : { -1, 1 })
+    {
+        const FVector2D Arrow = Middle + FVector2D(Direction * 62.0 * Scale, 0.0);
+        // Larger than the arrow, so that it is easy to hit.
+        const FVector2D HalfSize(26.0 * Scale, Box.GetExtent().Y);
+        ArrowBoxes.Add(FBox2D(Arrow - HalfSize, Arrow + HalfSize));
+
+        const bool bAtEnd = Direction < 0 ? Volume <= 0 : Volume >= 300;
+        const FVector2D Tip = Arrow + FVector2D(Direction * 8.0 * Scale, 0.0);
+        const FVector2D Back = Arrow - FVector2D(Direction * 6.0 * Scale, 0.0);
+        const FVector2D Half(0.0, 9.0 * Scale);
+        TArray<FCanvasUVTri> Triangle;
+        AddQuad(Triangle, Back - Half, Tip, Back + Half, Back);
+        DrawShape(Triangle, bAtEnd ? Color.CopyWithNewOpacity(0.2f) : Color);
     }
 }
 
@@ -230,6 +265,16 @@ int32 ASkyFlightHUD::GetMenuItemUnderMouse() const
 {
     double X = 0.0, Y = 0.0;
     return PlayerOwner && PlayerOwner->GetMousePosition(X, Y) ? MenuBoxes.IndexOfByPredicate([&](const FBox2D& Box) { return Box.IsInside(FVector2D(X, Y)); }) : INDEX_NONE;
+}
+
+int32 ASkyFlightHUD::GetVolumeArrowUnderMouse() const
+{
+    double X = 0.0, Y = 0.0;
+    if (PlayerOwner && ArrowBoxes.Num() == 2 && PlayerOwner->GetMousePosition(X, Y))
+    {
+        return ArrowBoxes[0].IsInside(FVector2D(X, Y)) ? -1 : ArrowBoxes[1].IsInside(FVector2D(X, Y)) ? 1 : 0;
+    }
+    return 0;
 }
 
 void ASkyFlightHUD::DrawMusicCredit(float Scale)

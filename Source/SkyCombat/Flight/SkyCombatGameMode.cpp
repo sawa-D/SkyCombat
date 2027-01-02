@@ -5,6 +5,7 @@
 #include "Components/AudioComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 #include "SkyFlightHUD.h"
 #include "SkyFlightPawn.h"
@@ -12,6 +13,9 @@
 namespace
 {
     TAutoConsoleVariable<float> CVarMusicVolume(TEXT("sky.MusicVolume"), 1.f, TEXT("Loudness of the music: 0 off, 1 normal, up to 3."));
+    /** Where the player's choice is kept: Saved/Config, so not in Git. */
+    const TCHAR* SettingsSection = TEXT("SkyCombat.Player");
+    const TCHAR* MusicVolumeKey = TEXT("MusicVolume");
 }
 
 ASkyCombatGameMode::ASkyCombatGameMode()
@@ -29,6 +33,12 @@ void ASkyCombatGameMode::StartPlay()
     Super::StartPlay();
     // The player is already in the air by now.
     Sortie = GetWorld()->SpawnActor<ASkySortie>();
+
+    float KeptVolume = 1.f;
+    if (GConfig->GetFloat(SettingsSection, MusicVolumeKey, KeptVolume, GGameUserSettingsIni))
+    {
+        CVarMusicVolume->Set(KeptVolume, ECVF_SetByConsole);
+    }
 
     // Checked first, so that a copy without the music starts without errors.
     USoundBase* Piece = FPackageName::DoesPackageExist(Music.GetLongPackageName()) ? Music.LoadSynchronous() : nullptr;
@@ -66,6 +76,20 @@ void ASkyCombatGameMode::SetMusicPaused(bool bPaused)
     {
         MusicPlayer->SetPaused(bPaused);
     }
+}
+
+int32 ASkyCombatGameMode::GetMusicVolume() const
+{
+    return FMath::RoundToInt32(FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 3.f) * 100.f);
+}
+
+void ASkyCombatGameMode::SetMusicVolume(int32 Percent)
+{
+    const float Volume = FMath::Clamp(Percent, 0, 300) / 100.f;
+    // As if typed into the console, or a value typed there before would win.
+    CVarMusicVolume->Set(Volume, ECVF_SetByConsole);
+    GConfig->SetFloat(SettingsSection, MusicVolumeKey, Volume, GGameUserSettingsIni);
+    GConfig->Flush(false, GGameUserSettingsIni);
 }
 
 FString ASkyCombatGameMode::GetMusicCredit() const

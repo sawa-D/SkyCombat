@@ -24,6 +24,8 @@ public:
 
     /** The menu item the mouse points at, or INDEX_NONE. */
     int32 GetMenuItemUnderMouse() const;
+    /** -1 or 1 when the mouse points at the arrow that turns the music down or up, otherwise 0. */
+    int32 GetVolumeArrowUnderMouse() const;
 
 private:
     /** Draws the reticle on the nose direction and the horizon line around it. */
@@ -47,6 +49,8 @@ private:
     /** Darkens everything; then the pause menu, or the results with theirs. */
     void DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sortie, float Scale);
     void DrawResult(const ASkySortie& Sortie, float Scale);
+    /** Name on the left; on the right the percentage between two arrows. */
+    void DrawVolumeItem(const FString& Name, const FBox2D& Box, float Scale, const FLinearColor& Color);
 
     /** Title of the music, slanted, above the right stick. Its letters arrive and leave one by one as the music sets in. */
     void DrawMusicCredit(float Scale);
@@ -83,6 +87,8 @@ private:
 
     /** Where the menu items were drawn last. */
     TArray<FBox2D> MenuBoxes;
+    /** The same for the two arrows of the volume; empty when they are not shown. */
+    TArray<FBox2D> ArrowBoxes;
     /** Moving the mouse selects, but one lying still does not get in the way of the other controls. */
     FVector2D LastMouse = FVector2D::ZeroVector;
 };

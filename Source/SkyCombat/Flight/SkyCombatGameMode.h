@@ -42,6 +42,10 @@ public:
     /** Stops the music where it is, and carries on from there. */
     void SetMusicPaused(bool bPaused);
 
+    /** Loudness of the music in percent of the normal one, 0 to 300. Kept for the next time the game is started. */
+    int32 GetMusicVolume() const;
+    void SetMusicVolume(int32 Percent);
+
     ASkySortie* GetSortie() const { return Sortie; }
 
     /** Begins the sortie and starts the music. */

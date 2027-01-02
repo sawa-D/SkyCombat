@@ -6,6 +6,22 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "SkySortie.h"
 
+namespace
+{
+    /** Percent. */
+    constexpr int32 VolumeStep = 10;
+
+    /** -1 for the keys to the left, 1 for those to the right, otherwise 0. */
+    int32 GetSideways(const FKey& Key)
+    {
+        if (Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left)
+        {
+            return -1;
+        }
+        return Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right ? 1 : 0;
+    }
+}
+
 ASkyPlayerController::ASkyPlayerController()
 {
     bShouldPerformFullTickWhenPaused = true;
@@ -30,6 +46,15 @@ void ASkyPlayerController::PlayerTick(float DeltaTime)
     {
         CloseMenu();
     }
+
+    if (Menu == ESkyMenu::Pause)
+    {
+        bHearMusic &= IsVolumeItem(Selected);
+        if (ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>())
+        {
+            Mode->SetMusicPaused(!bHearMusic);
+        }
+    }
 }
 
 TArray<FString> ASkyPlayerController::GetMenuItems() const
@@ -37,7 +62,7 @@ TArray<FString> ASkyPlayerController::GetMenuItems() const
     switch (Menu)
     {
     case ESkyMenu::Pause:
-        return { TEXT("続ける"), TEXT("最初からやり直す"), TEXT("ゲームを終了") };
+        return { TEXT("続ける"), TEXT("最初からやり直す"), TEXT("BGM 音量"), TEXT("ゲームを終了") };
     case ESkyMenu::Result:
         return { TEXT("もう一度"), TEXT("終了") };
     default:
@@ -49,6 +74,7 @@ void ASkyPlayerController::OpenMenu(ESkyMenu NewMenu)
 {
     Menu = NewMenu;
     Selected = 0;
+    bHearMusic = false;
     OpenedAt = FPlatformTime::Seconds();
     SetPause(true);
     if (ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>())
@@ -94,6 +120,15 @@ void ASkyPlayerController::Choose()
     CloseMenu();
 }
 
+void ASkyPlayerController::ChangeVolume(int32 Direction)
+{
+    if (ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>())
+    {
+        Mode->SetMusicVolume(Mode->GetMusicVolume() + Direction * VolumeStep);
+        bHearMusic = true;
+    }
+}
+
 bool ASkyPlayerController::PressMenuKey(FKey Key)
 {
     const bool bPauseKey = Key == EKeys::Gamepad_Special_Right || Key == EKeys::P || Key == EKeys::Escape;
@@ -128,6 +163,12 @@ bool ASkyPlayerController::PressMenuKey(FKey Key)
         return true;
     }
 
+    if (const int32 Direction = GetSideways(Key); Direction != 0 && IsVolumeItem(Selected))
+    {
+        ChangeVolume(Direction);
+        return true;
+    }
+
     // Right as well as bottom, because Nintendo and others disagree on which one confirms.
     bool bConfirm = Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Gamepad_FaceButton_Right;
     if (Key == EKeys::LeftMouseButton)
@@ -138,7 +179,16 @@ bool ASkyPlayerController::PressMenuKey(FKey Key)
         {
             Selected = Under;
             bConfirm = true;
+            if (const int32 Direction = Hud->GetVolumeArrowUnderMouse(); Direction != 0)
+            {
+                ChangeVolume(Direction);
+            }
         }
+    }
+    if (IsVolumeItem(Selected))
+    {
+        // Nothing to confirm here.
+        return bConfirm;
     }
     const float Guard = Menu == ESkyMenu::Result ? GetDefault<USkySortieSettings>()->MenuGuardTime : 0.f;
     if (bConfirm && FPlatformTime::Seconds() - OpenedAt >= Guard)
@@ -150,7 +200,9 @@ bool ASkyPlayerController::PressMenuKey(FKey Key)
 
 bool ASkyPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
-    if (Params.Event == IE_Pressed && PressMenuKey(Params.Key))
+    // Held down, a key goes on changing the volume, but does nothing else twice.
+    const bool bRepeat = Params.Event == IE_Repeat && IsVolumeItem(Selected) && GetSideways(Params.Key) != 0;
+    if ((Params.Event == IE_Pressed || bRepeat) && PressMenuKey(Params.Key))
     {
         return true;
     }

@@ -122,7 +122,7 @@
 - 段階5：モニターと表示の故障を実装（`FSkyCockpitDamage` と `M_Monitors`）。「壊れても遊べて、緊張感が増すか」は未判定
   - 敵機のエンジン音：視線の向きを基準に、敵のいる側の耳から聞こえる。後ろではこもり、近づくと大きく高くなる。届くのは 3.5km まで。雲を挟むと弱くこもる。大きさは `USkyCockpitAudio` の `EnemyEngineLoudness`（0 でなし）。聞き取りやすさは未判定
   - 音の確認：自動テスト `SkyCombat.Sound` で左右・前後・距離の差を測る。聞き本は `Saved/SoundTest/EnemyEngine.wav` に書き出す
-- BGM：1曲をくり返し流す（`ASkyCombatGameMode`）。標準の音量は `MusicLoudness`。敵のエンジン音を隠さないよう小さめにした。音量のつり合いは未判定
+- BGM：1曲をくり返し流す（`ASkyCombatGameMode`）。標準の音量は `MusicLoudness`。敵のエンジン音を隠さないよう小さめにした。遊ぶ人はポーズ画面で変えられ、値は `Saved/Config` の `GameUserSettings.ini` に残る。音量のつり合いは未判定
   - 曲は無料版で、クレジット表記必須・商用利用不可。曲の始まりに、画面の右下へ曲名を約9秒間、斜体で出す（1文字ずつ現れて消える）。`docs/how-to-play.md` にも記載
   - リポジトリが公開なので、音源と取り込んだアセット（`Content/Music`）は Git に入れない。`Saved/BGM` に WAV を1つ置き、`Tools/import_music.py` で取り込む。なくてもゲームは動く
 - 見た目：敵機・操縦桿・台を自作のモデルに置き換え。敵は暗い灰色に赤い差し色、翼端から2本の航跡。操縦桿は操作に合わせて動く（左がスロットル、右が操縦）

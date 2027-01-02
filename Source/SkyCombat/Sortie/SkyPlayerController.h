@@ -30,6 +30,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Menu")
     ESkyMenu GetMenu() const { return Menu; }
 
+    /** Place of the music volume in the pause menu. It is changed with left and right instead of being chosen. */
+    static constexpr int32 VolumeItem = 2;
+    bool IsVolumeItem(int32 Index) const { return Menu == ESkyMenu::Pause && Index == VolumeItem; }
+
     /** What can be chosen, from top to bottom. */
     TArray<FString> GetMenuItems() const;
 
@@ -45,10 +49,14 @@ private:
     void OpenMenu(ESkyMenu NewMenu);
     void CloseMenu();
     void Choose();
+    /** One step down (-1) or up (1). */
+    void ChangeVolume(int32 Direction);
     ASkySortie* GetSortie() const;
 
     ESkyMenu Menu = ESkyMenu::None;
     int32 Selected = 0;
+    /** The music, silent in the pause menu, plays from the first change of its volume until something else is selected. */
+    bool bHearMusic = false;
     /** Real time, because the game's stands still. */
     double OpenedAt = 0.0;
 };
