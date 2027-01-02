@@ -229,7 +229,7 @@ void ASkyFlightHUD::DrawVolumeItem(const FString& Name, const FBox2D& Box, float
         const FVector2D HalfSize(26.0 * Scale, Box.GetExtent().Y);
         ArrowBoxes.Add(FBox2D(Arrow - HalfSize, Arrow + HalfSize));
 
-        const bool bAtEnd = Direction < 0 ? Volume <= 0 : Volume >= 300;
+        const bool bAtEnd = Direction < 0 ? Volume <= 0 : Volume >= 200;
         const FVector2D Tip = Arrow + FVector2D(Direction * 8.0 * Scale, 0.0);
         const FVector2D Back = Arrow - FVector2D(Direction * 6.0 * Scale, 0.0);
         const FVector2D Half(0.0, 9.0 * Scale);

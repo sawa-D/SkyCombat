@@ -3,7 +3,9 @@
 Run the game with it (one line; a few minutes, mostly the fight at the end; results are in the log as "SORTIE"):
   UnrealEditor-Cmd.exe <SkyCombat.uproject> -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -ForceRes -unattended -nosplash
       -ExecCmds="py <this file>"
+With SKY_QUICK=1 it only checks the start, the pause menu and the music volume, in about half a minute.
 """
+import os
 import re
 import time
 import unreal
@@ -244,8 +246,8 @@ def run():
     press('Up')  # DEV ONLY, to be removed with "start at the boss".
     volume = lambda: round(SYSTEM.get_console_variable_float_value('sky.MusicVolume') * 100)
     kept = volume()
-    there, back = ('Right', 'Left') if kept < 300 else ('Left', 'Right')
-    step = 10 if kept < 300 else -10
+    there, back = ('Right', 'Left') if kept < 200 else ('Left', 'Right')
+    step = 10 if kept < 200 else -10
     press('Enter')
     check('confirming on the volume does nothing', controller().get_menu() == unreal.SkyMenu.PAUSE and volume() == kept)
     press(there)
@@ -256,13 +258,13 @@ def run():
     yield from wait(1.0)
     press(back)
     check('and back', volume() == kept, '%d %d' % (kept, volume()))
-    for _ in range(31):
+    for _ in range(21):
         press('Left')
     check('volume ends at 0', volume() == 0, str(volume()))
-    for _ in range(31):
+    for _ in range(21):
         press('Right')
-    check('volume ends at 300', volume() == 300, str(volume()))
-    for _ in range((300 - kept) // 10):
+    check('volume ends at 200', volume() == 200, str(volume()))
+    for _ in range((200 - kept) // 10):
         press('Left')
     check('volume as before', volume() == kept, '%d %d' % (kept, volume()))
     press('Down')
@@ -276,6 +278,9 @@ def run():
     yield from wait(0.5)
     check('music goes on', music() in ('PLAYING', None), str(music()))
     check('continue goes on', sortie()['paused'] == '0' and controller().get_menu() == unreal.SkyMenu.NONE)
+    if os.environ.get('SKY_QUICK'):
+        unreal.log('SORTIE finished the quick part, %d failed: %s' % (len(failures), failures))
+        return
 
     # Damage, use ammunition, then retry from the pause menu.
     console('sky.Autopilot 1')

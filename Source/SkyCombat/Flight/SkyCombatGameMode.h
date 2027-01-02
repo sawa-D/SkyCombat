@@ -30,9 +30,9 @@ public:
     UPROPERTY(EditAnywhere, Category = "Music")
     FString MusicCredit = TEXT("\u305F\u3063\u305F\u305D\u308C\u3060\u3051\u306E\u7269\u8A9E"); // たったそれだけの物語
 
-    /** Loudness with sky.MusicVolume at 1. Low, because the recording is far louder than the cockpit and must not cover the enemy's engine. */
+    /** Loudness with sky.MusicVolume at 1, chosen by playing. Below 1, because the recording is far louder than the cockpit. */
     UPROPERTY(EditAnywhere, Category = "Music", meta = (ClampMin = "0", ClampMax = "1"))
-    float MusicLoudness = 0.18f;
+    float MusicLoudness = 0.45f;
 
     /** What to credit on screen, or empty when there is no music. */
     FString GetMusicCredit() const;
@@ -42,7 +42,7 @@ public:
     /** Stops the music where it is, and carries on from there. */
     void SetMusicPaused(bool bPaused);
 
-    /** Loudness of the music in percent of the normal one, 0 to 300. Kept for the next time the game is started. */
+    /** Loudness of the music in percent of the normal one, 0 to 200. Kept for the next time the game is started. */
     int32 GetMusicVolume() const;
     void SetMusicVolume(int32 Percent);
 

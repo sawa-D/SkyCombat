@@ -12,10 +12,11 @@
 
 namespace
 {
-    TAutoConsoleVariable<float> CVarMusicVolume(TEXT("sky.MusicVolume"), 1.f, TEXT("Loudness of the music: 0 off, 1 normal, up to 3."));
+    TAutoConsoleVariable<float> CVarMusicVolume(TEXT("sky.MusicVolume"), 1.f, TEXT("Loudness of the music: 0 off, 1 normal, up to 2."));
     /** Where the player's choice is kept: Saved/Config, so not in Git. */
     const TCHAR* SettingsSection = TEXT("SkyCombat.Player");
-    const TCHAR* MusicVolumeKey = TEXT("MusicVolume");
+    /** Not "MusicVolume": values kept under that name were shares of a much lower loudness. */
+    const TCHAR* MusicVolumeKey = TEXT("MusicLevel");
 }
 
 ASkyCombatGameMode::ASkyCombatGameMode()
@@ -51,7 +52,7 @@ void ASkyCombatGameMode::StartPlay()
     }
     if (MusicPlayer)
     {
-        PlayedVolume = MusicLoudness * FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 3.f);
+        PlayedVolume = MusicLoudness * FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 2.f);
         MusicPlayer->SetVolumeMultiplier(PlayedVolume);
         // Goes on while the game is paused, for the results; SetMusicPaused stops it.
         MusicPlayer->bIsUISound = true;
@@ -62,7 +63,7 @@ void ASkyCombatGameMode::StartPlay()
 void ASkyCombatGameMode::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
-    const float Volume = MusicLoudness * FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 3.f);
+    const float Volume = MusicLoudness * FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 2.f);
     if (MusicPlayer && Volume != PlayedVolume)
     {
         PlayedVolume = Volume;
@@ -80,12 +81,12 @@ void ASkyCombatGameMode::SetMusicPaused(bool bPaused)
 
 int32 ASkyCombatGameMode::GetMusicVolume() const
 {
-    return FMath::RoundToInt32(FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 3.f) * 100.f);
+    return FMath::RoundToInt32(FMath::Clamp(CVarMusicVolume.GetValueOnGameThread(), 0.f, 2.f) * 100.f);
 }
 
 void ASkyCombatGameMode::SetMusicVolume(int32 Percent)
 {
-    const float Volume = FMath::Clamp(Percent, 0, 300) / 100.f;
+    const float Volume = FMath::Clamp(Percent, 0, 200) / 100.f;
     // As if typed into the console, or a value typed there before would win.
     CVarMusicVolume->Set(Volume, ECVF_SetByConsole);
     GConfig->SetFloat(SettingsSection, MusicVolumeKey, Volume, GGameUserSettingsIni);
