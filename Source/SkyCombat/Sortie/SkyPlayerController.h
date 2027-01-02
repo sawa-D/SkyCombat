@@ -39,7 +39,7 @@ public:
     static constexpr int32 VolumeItem = 3;
     bool IsVolumeItem(int32 Index) const { return Menu == ESkyMenu::Pause && Index == VolumeItem; }
 
-    /** DEV ONLY, to be removed: place of "start at the boss" in the pause menu. */
+    /** DEV ONLY, not in the version for players (Shipping): place of "start at the boss" in the pause menu. */
     static constexpr int32 BossItem = 4;
 
     /** What can be chosen, from top to bottom. */

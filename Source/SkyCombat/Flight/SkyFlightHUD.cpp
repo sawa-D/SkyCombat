@@ -176,6 +176,12 @@ void ASkyFlightHUD::DrawMenu(ASkyPlayerController& Player, const ASkySortie* Sor
     else
     {
         DrawCentered(TEXT("PAUSE"), 54.f, CenterX, Canvas->ClipY * 0.30f, Scale, HudGreen);
+        // The licence of the music asks for the credit to be easy to find.
+        const ASkyCombatGameMode* Mode = GetWorld()->GetAuthGameMode<ASkyCombatGameMode>();
+        if (const FString Credit = Mode ? Mode->GetMusicCredit() : FString(); !Credit.IsEmpty())
+        {
+            DrawCentered(TEXT("BGM：") + Credit, 20.f, CenterX, Canvas->ClipY - 60.f * Scale, Scale, FLinearColor(0.75f, 0.8f, 0.8f, 0.7f));
+        }
     }
 
     const TArray<FString> Items = Player.GetMenuItems();
